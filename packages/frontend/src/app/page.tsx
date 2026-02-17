@@ -161,15 +161,15 @@ function HomeContent() {
       {/* Current Rate and Why Buy Section */}
       <section className="flex flex-col items-center gap-6">
         <div className="rounded-xl border border-border-dark/50 bg-card-dark px-6 py-3">
-          <div className="flex items-center justify-center gap-3 text-white text-lg font-medium tracking-wide">
-            <span>Current Rate:</span>
+          <div className="flex items-center justify-center gap-2 sm:gap-3 text-white text-base sm:text-lg font-medium tracking-wide">
+            <span className="inline-block w-fit">Current Rate:</span>
             <div className="flex items-center gap-2">
               <img 
                 src="/sTFuel_Logo_Transparent.png" 
                 alt="sTFuel Logo" 
                 className="w-6 h-6 object-contain"
               />
-              <span>1 =</span>
+              <span className="whitespace-nowrap">1 =</span>
               <img 
                 src="/tfuel_token.png" 
                 alt="TFuel Token" 
@@ -262,7 +262,7 @@ function HomeContent() {
           <p className="text-text-secondary-dark text-gray-color">Or, get sTFuel on the open market.</p>
           <button
             className="group flex min-w-[84px] cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-lg h-12 px-6 border-2 button-theta-color text-base font-bold transition-colors hover:bg-theta hover:text-white"
-            onClick={() => window.open('https://thetaswap.org', '_blank')}
+            onClick={() => window.open('https://thetaswap.org/swap?tokenAddressInput=0x4dc08b15ea0e10b96c41aec22fab934ba15c983e&tokenAddressOutput=0xA8018DC82eb5720B25A1d6d0FD413B9E26cAf19F', '_blank')}
             type="button"
           >
             <span className="truncate">Buy sTFuel on ThetaSwap</span>
