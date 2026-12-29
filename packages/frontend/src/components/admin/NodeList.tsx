@@ -84,7 +84,12 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
       }
       const [response, external] = await Promise.all([
         adminApi.getServers(),
-        adminApi.getExternalNodes(),
+        // Keep managed nodes visible when this fails, e.g. before the backend is deployed
+        adminApi.getExternalNodes().catch((error) => {
+          console.warn('Failed to fetch external nodes:', error);
+          toast.error('Failed to fetch external nodes', { id: 'external-nodes' });
+          return { nodes: [] };
+        }),
       ]);
       const allNodes: NodeWithEdgeData[] = [];
 
