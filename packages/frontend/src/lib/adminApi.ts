@@ -195,6 +195,13 @@ class AdminApi {
     });
   }
 
+  async updateServer(serverId: number, data: Partial<CreateServerRequest>): Promise<Server> {
+    return this.request<Server>(`/servers/${serverId}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async createNode(data: CreateNodeRequest): Promise<NodeWithDetails> {
     return this.request<NodeWithDetails>('/nodes', {
       method: 'POST',

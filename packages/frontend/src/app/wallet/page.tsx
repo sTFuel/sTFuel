@@ -690,7 +690,7 @@ export default function Wallet() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                          item.status === 'completed' 
+                          item.status === 'credited' 
                             ? 'bg-green-500/20 text-green-400'
                             : item.status === 'pending'
                             ? 'bg-yellow-500/20 text-yellow-400'

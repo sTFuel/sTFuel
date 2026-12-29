@@ -2,10 +2,11 @@ import { Router, Request, Response } from 'express';
 import AppDataSource from '../database/data-source';
 import { Server } from '../database/entities/Server';
 import { ManagedNode } from '../database/entities/ManagedNode';
-import { EdgeNode } from '../database/entities/EdgeNode';
 import { Address } from '../database/entities/Address';
 import { AdminAuthService } from '../services/AdminAuthService';
 import { EdgeNodeManagerService, NodeStatus } from '../services/EdgeNodeManagerService';
+import { NodeSyncService, extractAddressFromStatus, extractSummaryFromStatus } from '../services/NodeSyncService';
+import { parseServerAddress } from '../services/serverAddress';
 import { ExternalNodeService } from '../services/ExternalNodeService';
 import { ExternalNodeError } from '../services/nodeSummary';
 import { adminAuthMiddleware, AuthenticatedRequest } from '../middleware/adminAuth';
@@ -14,34 +15,9 @@ const router = Router();
 const adminAuthService = new AdminAuthService();
 const edgeNodeManagerService = new EdgeNodeManagerService();
 const externalNodeService = new ExternalNodeService();
+const nodeSyncService = new NodeSyncService();
 
 const EXTERNAL_NODE_MESSAGE = 'External nodes are not controlled through the manager';
-
-const normalizeAddress = (rawAddress?: string | null): string | null => {
-  if (!rawAddress) return null;
-  const address = rawAddress.toLowerCase();
-  return address.startsWith('0x') ? address : `0x${address}`;
-};
-
-const extractAddressFromStatus = (status: NodeStatus): string | null => {
-  return (
-    normalizeAddress(status.rpc?.status?.address) ||
-    normalizeAddress(status.rpc?.address) ||
-    null
-  );
-};
-
-const extractSummaryFromStatus = (status: NodeStatus): string | null => {
-  const summaryObj = status.rpc?.summary;
-  if (!summaryObj) return null;
-  if (typeof summaryObj.Summary === 'string') {
-    return summaryObj.Summary;
-  }
-
-  const values = Object.values(summaryObj);
-  const firstValue = values.find((value) => typeof value === 'string');
-  return (firstValue as string) || null;
-};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -69,77 +45,27 @@ const fetchNodeStatusWithRetry = async (
   return null;
 };
 
-const syncExistingNodesForServer = async (server: Server): Promise<void> => {
-  const managedNodeRepo = AppDataSource.getRepository(ManagedNode);
-  const addressRepo = AppDataSource.getRepository(Address);
-
-  try {
-    const nodes = await edgeNodeManagerService.listNodes(server.ipAddress);
-    for (const node of nodes) {
-      try {
-        const status = await edgeNodeManagerService.getNodeStatus(server.ipAddress, node.name);
-        const normalizedAddress = extractAddressFromStatus(status);
-        if (!normalizedAddress) {
-          console.warn(
-            `Unable to determine address for node ${node.name} on server ${server.ipAddress}`
-          );
-          continue;
-        }
-
-        let addressEntity = await addressRepo.findOne({ where: { address: normalizedAddress } });
-        if (!addressEntity) {
-          addressEntity = addressRepo.create({ address: normalizedAddress });
-          addressEntity = await addressRepo.save(addressEntity);
-        }
-
-        const existingByNode = await managedNodeRepo.findOne({
-          where: { nodeId: node.name, serverId: server.id },
-        });
-        const existingByAddress = await managedNodeRepo.findOne({ where: { addressId: addressEntity.id } });
-
-        if (existingByNode || (existingByAddress && existingByAddress.serverId !== null)) {
-          continue;
-        }
-
-        let keystore: object | null = null;
-        try {
-          keystore = await edgeNodeManagerService.getNodeKeystore(server.ipAddress, node.name);
-        } catch (error) {
-          console.warn(`Failed to fetch keystore for node ${node.name}:`, error);
-        }
-
-        const summary = extractSummaryFromStatus(status);
-
-        if (existingByAddress) {
-          await externalNodeService.adopt(existingByAddress, {
-            serverId: server.id,
-            nodeId: node.name,
-            keystore,
-            summary,
-            isRunning: node.status?.toLowerCase() === 'running',
-          });
-          continue;
-        }
-
-        const managedNode = managedNodeRepo.create({
-          addressId: addressEntity.id,
-          serverId: server.id,
-          nodeId: node.name,
-          keystore: keystore || null,
-          summary: summary || null,
-        });
-
-        await managedNodeRepo.save(managedNode);
-      } catch (error) {
-        console.error(
-          `Failed to sync node ${node.name} for server ${server.ipAddress}:`,
-          error
-        );
-      }
-    }
-  } catch (error) {
-    console.error(`Failed to list nodes for server ${server.ipAddress}:`, error);
-  }
+const toServerView = async (serverId: number) => {
+  const server = await AppDataSource.getRepository(Server).findOneOrFail({
+    where: { id: serverId },
+    relations: ['managedNodes', 'managedNodes.address'],
+  });
+  return {
+    id: server.id,
+    ipAddress: server.ipAddress,
+    isHealthy: server.isHealthy,
+    maxEdgeNodes: server.maxEdgeNodes,
+    currentNodeCount: server.managedNodes.length,
+    managedNodes: server.managedNodes.map((node) => ({
+      id: node.id,
+      nodeId: node.nodeId,
+      address: node.address?.address,
+      summary: node.summary,
+      isRunning: node.isRunning,
+    })),
+    createdAt: server.createdAt,
+    updatedAt: server.updatedAt,
+  };
 };
 
 // Login endpoint (no auth required)
@@ -199,36 +125,8 @@ router.post('/logout', async (req: Request, res: Response) => {
 // Get all servers with node information
 router.get('/servers', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const serverRepo = AppDataSource.getRepository(Server);
-    const managedNodeRepo = AppDataSource.getRepository(ManagedNode);
-
-    const servers = await serverRepo.find({
-      relations: ['managedNodes', 'managedNodes.address'],
-    });
-
-    const serversWithCounts = await Promise.all(
-      servers.map(async (server) => {
-        const nodeCount = await managedNodeRepo.count({ where: { serverId: server.id } });
-        return {
-          id: server.id,
-          ipAddress: server.ipAddress,
-          isHealthy: server.isHealthy,
-          maxEdgeNodes: server.maxEdgeNodes,
-          currentNodeCount: nodeCount,
-          managedNodes: server.managedNodes.map((node) => ({
-            id: node.id,
-            nodeId: node.nodeId,
-            address: node.address?.address,
-            summary: node.summary,
-            isRunning: node.isRunning,
-          })),
-          createdAt: server.createdAt,
-          updatedAt: server.updatedAt,
-        };
-      })
-    );
-
-    res.json({ servers: serversWithCounts });
+    const servers = await AppDataSource.getRepository(Server).find({ order: { id: 'ASC' } });
+    res.json({ servers: await Promise.all(servers.map((server) => toServerView(server.id))) });
   } catch (error: any) {
     console.error('Error fetching servers:', error);
     res.status(500).json({ error: error.message || 'Failed to fetch servers' });
@@ -238,67 +136,94 @@ router.get('/servers', adminAuthMiddleware, async (req: AuthenticatedRequest, re
 // Add new server
 router.post('/servers', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { ipAddress, maxEdgeNodes } = req.body;
+    const { maxEdgeNodes } = req.body;
 
-    if (!ipAddress || !maxEdgeNodes) {
+    if (!req.body.ipAddress || !maxEdgeNodes) {
       res.status(400).json({ error: 'ipAddress and maxEdgeNodes are required' });
       return;
     }
 
-    if (typeof maxEdgeNodes !== 'number' || maxEdgeNodes <= 0) {
-      res.status(400).json({ error: 'maxEdgeNodes must be a positive number' });
+    if (!Number.isInteger(maxEdgeNodes) || maxEdgeNodes <= 0) {
+      res.status(400).json({ error: 'maxEdgeNodes must be a positive integer' });
+      return;
+    }
+
+    let ipAddress: string;
+    try {
+      ipAddress = parseServerAddress(req.body.ipAddress);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
       return;
     }
 
     // Check if server already exists
     const serverRepo = AppDataSource.getRepository(Server);
-    const managedNodeRepo = AppDataSource.getRepository(ManagedNode);
     const existing = await serverRepo.findOne({ where: { ipAddress } });
     if (existing) {
       res.status(400).json({ error: 'Server with this IP address already exists' });
       return;
     }
 
-    // Check server health
-    const isHealthy = await edgeNodeManagerService.checkServerHealth(ipAddress);
+    const server = await serverRepo.save(serverRepo.create({ ipAddress, maxEdgeNodes }));
 
-    const server = serverRepo.create({
-      ipAddress,
-      maxEdgeNodes,
-      isHealthy,
-    });
+    // Checks the server's health and links the nodes it already runs
+    await nodeSyncService.syncServer(server);
 
-    const savedServer = await serverRepo.save(server);
-
-  // Attempt to sync any existing nodes on the server
-  await syncExistingNodesForServer(savedServer);
-
-  const refreshedServer = await serverRepo.findOne({
-    where: { id: savedServer.id },
-    relations: ['managedNodes', 'managedNodes.address'],
-  });
-
-  const nodeCount = await managedNodeRepo.count({ where: { serverId: savedServer.id } });
-
-    res.status(201).json({
-    id: savedServer.id,
-    ipAddress: savedServer.ipAddress,
-    isHealthy: savedServer.isHealthy,
-    maxEdgeNodes: savedServer.maxEdgeNodes,
-    currentNodeCount: nodeCount,
-    managedNodes: (refreshedServer?.managedNodes || []).map((node) => ({
-      id: node.id,
-      nodeId: node.nodeId,
-      address: node.address?.address,
-      summary: node.summary,
-      isRunning: node.isRunning,
-    })),
-    createdAt: savedServer.createdAt,
-    updatedAt: savedServer.updatedAt,
-    });
+    res.status(201).json(await toServerView(server.id));
   } catch (error: any) {
     console.error('Error creating server:', error);
     res.status(500).json({ error: error.message || 'Failed to create server' });
+  }
+});
+
+// Change a server's address or capacity, for example after moving its manager
+// to a new machine. POST, because the CORS setup allows only GET and POST.
+router.post('/servers/:id', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const serverRepo = AppDataSource.getRepository(Server);
+    const server = await serverRepo.findOne({ where: { id: parseInt(req.params.id) } });
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+
+    const { maxEdgeNodes } = req.body;
+    if (maxEdgeNodes !== undefined) {
+      if (!Number.isInteger(maxEdgeNodes) || maxEdgeNodes <= 0) {
+        res.status(400).json({ error: 'maxEdgeNodes must be a positive integer' });
+        return;
+      }
+      server.maxEdgeNodes = maxEdgeNodes;
+    }
+
+    if (req.body.ipAddress !== undefined) {
+      let ipAddress: string;
+      try {
+        ipAddress = parseServerAddress(req.body.ipAddress);
+      } catch (error: any) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+
+      if (ipAddress !== server.ipAddress) {
+        if (await serverRepo.findOne({ where: { ipAddress } })) {
+          res.status(400).json({ error: 'Another server already uses this address' });
+          return;
+        }
+        if (!(await edgeNodeManagerService.checkServerHealth(ipAddress))) {
+          res.status(400).json({ error: `No Edge Node Manager answers at ${ipAddress}` });
+          return;
+        }
+        server.ipAddress = ipAddress;
+      }
+    }
+
+    await serverRepo.save(server);
+    await nodeSyncService.syncServer(server);
+    res.json(await toServerView(server.id));
+  } catch (error: any) {
+    console.error('Error updating server:', error);
+    res.status(500).json({ error: error.message || 'Failed to update server' });
   }
 });
 
@@ -685,179 +610,16 @@ router.post('/nodes/:id/set-fee', adminAuthMiddleware, async (req: Authenticated
 // Refresh server status and node statuses
 router.post('/servers/:id/refresh', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const serverId = parseInt(req.params.id);
-    const serverRepo = AppDataSource.getRepository(Server);
-    const managedNodeRepo = AppDataSource.getRepository(ManagedNode);
-    const edgeNodeRepo = AppDataSource.getRepository(EdgeNode);
-    const addressRepo = AppDataSource.getRepository(Address);
-
-    const server = await serverRepo.findOne({ where: { id: serverId } });
+    const server = await AppDataSource.getRepository(Server).findOne({
+      where: { id: parseInt(req.params.id) },
+    });
     if (!server) {
       res.status(404).json({ error: 'Server not found' });
       return;
     }
 
-    // Check server health
-    const isHealthy = await edgeNodeManagerService.checkServerHealth(server.ipAddress);
-    server.isHealthy = isHealthy;
-    await serverRepo.save(server);
-
-    if (!isHealthy) {
-      // If server is unhealthy, set all nodes to not running
-      const allManagedNodesOnServer = await managedNodeRepo.find({
-        where: { serverId: server.id },
-      });
-      for (const managedNode of allManagedNodesOnServer) {
-        managedNode.isRunning = false;
-        await managedNodeRepo.save(managedNode);
-      }
-    } else {
-      // Server is healthy, update node statuses
-      try {
-        const nodes = await edgeNodeManagerService.listNodes(server.ipAddress);
-        const seenNodeIds = new Set<string>();
-
-        for (const node of nodes) {
-          try {
-            const isRunning = node.status?.toLowerCase() === 'running';
-            seenNodeIds.add(node.name);
-
-            let managedNode = await managedNodeRepo.findOne({
-              where: { nodeId: node.name, serverId: server.id },
-            });
-
-            if (managedNode) {
-              managedNode.isRunning = isRunning;
-              await managedNodeRepo.save(managedNode);
-            } else {
-              // Node doesn't exist in database, create it
-              let nodeStatus: NodeStatus | null = null;
-              try {
-                nodeStatus = await edgeNodeManagerService.getNodeStatus(server.ipAddress, node.name);
-              } catch (error) {
-                console.warn(`Failed to get status for node ${node.name} on ${server.ipAddress}:`, error);
-                continue;
-              }
-
-              const normalizedAddress = extractAddressFromStatus(nodeStatus);
-              if (!normalizedAddress) {
-                console.warn(
-                  `Unable to determine address for node ${node.name} on server ${server.ipAddress}`
-                );
-                continue;
-              }
-
-              let addressEntity = await addressRepo.findOne({ where: { address: normalizedAddress } });
-              if (!addressEntity) {
-                addressEntity = addressRepo.create({ address: normalizedAddress });
-                addressEntity = await addressRepo.save(addressEntity);
-              }
-
-              const existingByAddress = await managedNodeRepo.findOne({
-                where: { addressId: addressEntity.id },
-              });
-              if (existingByAddress && existingByAddress.serverId !== null) {
-                console.warn(
-                  `ManagedNode already exists for address ${normalizedAddress}, skipping creation`
-                );
-                continue;
-              }
-
-              let keystore: object | null = null;
-              try {
-                keystore = await edgeNodeManagerService.getNodeKeystore(server.ipAddress, node.name);
-              } catch (error) {
-                console.warn(`Failed to fetch keystore for node ${node.name}:`, error);
-              }
-
-              const summary = extractSummaryFromStatus(nodeStatus);
-
-              if (existingByAddress) {
-                await externalNodeService.adopt(existingByAddress, {
-                  serverId: server.id,
-                  nodeId: node.name,
-                  keystore,
-                  summary,
-                  isRunning,
-                });
-                continue;
-              }
-
-              managedNode = managedNodeRepo.create({
-                addressId: addressEntity.id,
-                serverId: server.id,
-                nodeId: node.name,
-                keystore: keystore || null,
-                summary: summary || null,
-                isRunning: isRunning,
-              });
-
-              await managedNodeRepo.save(managedNode);
-            }
-          } catch (error) {
-            console.error(`Error processing node ${node.name} on server ${server.ipAddress}:`, error);
-          }
-        }
-
-        // Update isRunning to false for nodes that exist in database but not on server
-        const allManagedNodesOnServer = await managedNodeRepo.find({
-          where: { serverId: server.id },
-        });
-
-        for (const managedNode of allManagedNodesOnServer) {
-          if (!seenNodeIds.has(managedNode.nodeId)) {
-            managedNode.isRunning = false;
-            await managedNodeRepo.save(managedNode);
-          }
-        }
-
-        // Update isLive in EdgeNode table for this server's nodes
-        for (const managedNode of allManagedNodesOnServer) {
-          try {
-            const edgeNode = await edgeNodeRepo.findOne({
-              where: { addressId: managedNode.addressId },
-            });
-
-            if (edgeNode) {
-              edgeNode.isLive = managedNode.isRunning;
-              await edgeNodeRepo.save(edgeNode);
-            }
-          } catch (error) {
-            console.error(
-              `Error updating isLive for EdgeNode with addressId ${managedNode.addressId}:`,
-              error
-            );
-          }
-        }
-      } catch (error) {
-        console.error(`Failed to update node statuses for server ${server.ipAddress}:`, error);
-      }
-    }
-
-    // Return updated server data
-    const refreshedServer = await serverRepo.findOne({
-      where: { id: server.id },
-      relations: ['managedNodes', 'managedNodes.address'],
-    });
-
-    const nodeCount = await managedNodeRepo.count({ where: { serverId: server.id } });
-
-    res.json({
-      id: refreshedServer!.id,
-      ipAddress: refreshedServer!.ipAddress,
-      isHealthy: refreshedServer!.isHealthy,
-      maxEdgeNodes: refreshedServer!.maxEdgeNodes,
-      currentNodeCount: nodeCount,
-      managedNodes: (refreshedServer!.managedNodes || []).map((node) => ({
-        id: node.id,
-        nodeId: node.nodeId,
-        address: node.address?.address,
-        summary: node.summary,
-        isRunning: node.isRunning,
-      })),
-      createdAt: refreshedServer!.createdAt,
-      updatedAt: refreshedServer!.updatedAt,
-    });
+    await nodeSyncService.syncServer(server);
+    res.json(await toServerView(server.id));
   } catch (error: any) {
     console.error('Error refreshing server:', error);
     res.status(500).json({ error: error.message || 'Failed to refresh server' });

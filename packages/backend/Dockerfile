@@ -66,11 +66,10 @@ COPY --from=builder /app/src/graphql/schema.graphql ./dist/graphql/schema.graphq
 COPY --from=builder /app/src/contracts/nodeManager.abi.json ./dist/contracts/nodeManager.abi.json
 COPY --from=builder /app/src/contracts/stfuel.abi.json ./dist/contracts/stfuel.abi.json
 
-# Copy .env file from build context if it exists (optional)
-# Runtime environment variables (via -e or --env-file) will override .env values
-# Note: If .env doesn't exist in build context, comment out the line below
-# The application will use runtime environment variables instead
-COPY .env .env
+# Copy .env from the build context if it exists. Runtime environment variables
+# (via -e or --env-file) override it. package.json is listed because COPY fails
+# when nothing matches.
+COPY package.json .env* ./
 
 # Create non-root user for security
 RUN addgroup -g 1001 -S nodejs && \
@@ -88,8 +87,9 @@ EXPOSE 4000
 # Health check using GraphQL endpoint
 # Uses Node.js to check if server responds (200 or 400 both indicate server is up)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:4000/graphql', (r) => process.exit(r.statusCode >= 200 && r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+  CMD node -e "require('http').get('http://localhost:' + (process.env.PORT || 4000) + '/graphql', (r) => process.exit(r.statusCode >= 200 && r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
 
 # Start the application
-CMD ["npm", "start"]
+# Run node directly so it receives the stop signal
+CMD ["node", "dist/index.js"]
 

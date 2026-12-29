@@ -10,6 +10,7 @@ import { User } from '../database/entities/User';
 import { RedemptionQueue } from '../database/entities/RedemptionQueue';
 import { SnapshotService } from '../services/SnapshotService';
 import { GraphQLScalarType, Kind } from 'graphql';
+import { continueAfter } from './pagination';
 
 // Custom scalar resolvers
 const BigIntScalar = new GraphQLScalarType({
@@ -128,20 +129,11 @@ export const resolvers = {
         query = query.andWhere('CAST(event.blockNumber AS bigint) <= :toBlock', { toBlock });
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('event.id > :afterId', { afterId });
-      }
-
       // Get total count
       const totalCount = await query.getCount();
 
       // Apply ordering and limit
-      query = query
-        .orderBy('event.blockNumber', 'DESC')
-        .addOrderBy('event.transactionIndex', 'DESC')
-        .addOrderBy('event.logIndex', 'DESC')
+      query = continueAfter(query, ['blockNumber', 'transactionIndex', 'logIndex'], 'DESC', after)
         .limit(first);
 
       const events = await query.getMany();
@@ -201,20 +193,11 @@ export const resolvers = {
         query = query.andWhere('CAST(event.blockNumber AS bigint) <= :toBlock', { toBlock });
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('event.id > :afterId', { afterId });
-      }
-
       // Get total count
       const totalCount = await query.getCount();
 
       // Apply ordering and limit
-      query = query
-        .orderBy('event.blockNumber', 'DESC')
-        .addOrderBy('event.transactionIndex', 'DESC')
-        .addOrderBy('event.logIndex', 'DESC')
+      query = continueAfter(query, ['blockNumber', 'transactionIndex', 'logIndex'], 'DESC', after)
         .limit(first);
 
       const events = await query.getMany();
@@ -266,18 +249,11 @@ export const resolvers = {
         query = query.andWhere('snapshot.snapshotTimestamp <= :toTimestamp', { toTimestamp });
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('snapshot.id > :afterId', { afterId });
-      }
-
       // Get total count
       const totalCount = await query.getCount();
 
       // Apply ordering and limit
-      query = query
-        .orderBy('snapshot.snapshotTimestamp', 'DESC')
+      query = continueAfter(query, ['snapshotTimestamp'], 'DESC', after)
         .limit(first);
 
       const snapshots = await query.getMany();
@@ -431,18 +407,11 @@ export const resolvers = {
         query = query.andWhere('edgeNode.nodeType = :nodeType', { nodeType });
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('edgeNode.id > :afterId', { afterId });
-      }
-
       // Get total count
       const totalCount = await query.getCount();
 
       // Apply ordering and limit
-      query = query
-        .orderBy('edgeNode.registrationBlock', 'DESC')
+      query = continueAfter(query, ['registrationBlock'], 'DESC', after)
         .limit(first);
 
       const edgeNodes = await query.getMany();
@@ -471,7 +440,7 @@ export const resolvers = {
       const repo = AppDataSource.getRepository(EdgeNode);
       return await repo.createQueryBuilder('edgeNode')
         .leftJoinAndSelect('edgeNode.address', 'address')
-        .where('address.address = :address', { address })
+        .where('address.address = LOWER(:address)', { address })
         .getOne();
     },
 
@@ -506,18 +475,11 @@ export const resolvers = {
         query = query.andWhere('CAST(user.stfuelBalance AS numeric) >= 0');
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('user.id > :afterId', { afterId });
-      }
-
       // Limit to maximum 100 users and order by balance descending
       const maxFirst = Math.min(first, 100);
       
       // Apply ordering and limit
-      query = query
-        .orderBy('CAST(user.stfuelBalance AS numeric)', 'DESC')
+      query = continueAfter(query, ['stfuelBalance'], 'DESC', after)
         .limit(maxFirst);
 
       const users = await query.getMany();
@@ -590,18 +552,11 @@ export const resolvers = {
         query = query.andWhere('LOWER(address.address) = LOWER(:userAddress)', { userAddress });
       }
 
-      // Apply cursor-based pagination
-      if (after) {
-        const afterId = parseInt(after);
-        query = query.andWhere('redemption.id > :afterId', { afterId });
-      }
-
       // Get total count
       const totalCount = await query.getCount();
 
       // Apply ordering and limit
-      query = query
-        .orderBy('redemption.requestBlock', 'ASC')
+      query = continueAfter(query, ['requestBlock'], 'ASC', after)
         .limit(first);
 
       const redemptions = await query.getMany();

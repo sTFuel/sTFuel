@@ -1,4 +1,5 @@
-import { Repository, QueryRunner } from 'typeorm';
+import { Repository, QueryRunner, TypeORMError } from 'typeorm';
+import { ZeroAddress } from 'ethers';
 import AppDataSource from '../database/data-source';
 import { Address } from '../database/entities/Address';
 import { EdgeNode, NodeType } from '../database/entities/EdgeNode';
@@ -120,6 +121,8 @@ export class NormalizedEventProcessor {
       }
     } catch (error) {
       console.error(`Error processing NodeManager event ${event.eventName}:`, error);
+      // After a database error the transaction can't commit, so the block must be retried
+      if (error instanceof TypeORMError) throw error;
     }
   }
 
@@ -159,6 +162,8 @@ export class NormalizedEventProcessor {
       }
     } catch (error) {
       console.error(`Error processing sTFuel event ${event.eventName}:`, error);
+      // After a database error the transaction can't commit, so the block must be retried
+      if (error instanceof TypeORMError) throw error;
     }
   }
 
@@ -360,7 +365,8 @@ export class NormalizedEventProcessor {
         userAddressId: addressRecord.id,
         queueIndex: queueIndex,
         status: RedemptionStatus.PENDING
-      }
+      },
+      order: { id: 'DESC' } // indexes restart when the queue empties, so the latest one counts
     });
 
     if (redemption) {
@@ -477,7 +483,7 @@ export class NormalizedEventProcessor {
     const userRepo = manager.getRepository(User);
 
     // Update sender balance (if not zero address)
-    if (fromAddress !== '0x0000000000000000000000000000000000000000') {
+    if (fromAddressRecord.address !== ZeroAddress) {
       let fromUser = await userRepo.findOne({ 
         where: { addressId: fromAddressRecord.id } 
       });
@@ -509,7 +515,7 @@ export class NormalizedEventProcessor {
     }
 
     // Update receiver balance (if not zero address)
-    if (toAddress !== '0x0000000000000000000000000000000000000000') {
+    if (toAddressRecord.address !== ZeroAddress) {
       let toUser = await userRepo.findOne({ 
         where: { addressId: toAddressRecord.id } 
       });
@@ -698,13 +704,30 @@ export class NormalizedEventProcessor {
   private async processClaimed(event: StfuelEvent, queryRunner?: QueryRunner): Promise<void> {
     const userAddress = event.args?.user;
     const amount = event.args?.amount;
-    if (!userAddress || !amount) return;
+    if (!userAddress || !amount || !event.args?.queueIndex) return;
 
     const addressRecord = await this.getOrCreateAddress(userAddress, queryRunner);
     
     const manager = queryRunner ? queryRunner.manager : AppDataSource.manager;
     const userRepo = manager.getRepository(User);
     
+    // Claiming at the head of the queue pays out without a CreditAssigned event
+    const redemptionQueueRepo = manager.getRepository(RedemptionQueue);
+    const redemption = await redemptionQueueRepo.findOne({
+      where: {
+        userAddressId: addressRecord.id,
+        queueIndex: event.args.queueIndex,
+        status: RedemptionStatus.PENDING
+      },
+      order: { id: 'DESC' }
+    });
+    if (redemption) {
+      redemption.status = RedemptionStatus.CREDITED;
+      redemption.creditedBlock = event.blockNumber;
+      redemption.creditedTimestamp = event.timestamp;
+      await redemptionQueueRepo.save(redemption);
+    }
+
     const user = await userRepo.findOne({ 
       where: { addressId: addressRecord.id } 
     });

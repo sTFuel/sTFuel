@@ -49,28 +49,21 @@ export class BlockScanner {
 
   async stop(): Promise<void> {
     console.log('Stopping block scanner...');
+    // The sync state is saved after each block. currentBlockNumber is the next
+    // block to scan, so saving it here would skip that block after a restart.
     this.isRunning = false;
-    
-    // Save current block state
-    if (this.currentBlockNumber > 0) {
-      await this.updateSyncState(this.currentBlockNumber);
-    }
   }
 
   private async initializeSyncState(): Promise<void> {
-    try {
-      const syncState = await this.syncStateRepo.findOne({ where: { key: 'main' } });
-      
-      if (syncState) {
-        this.currentBlockNumber = parseInt(syncState.lastBlockNumber) + 1;
-        console.log(`Resuming from block ${this.currentBlockNumber}`);
-      } else {
-        this.currentBlockNumber = config.startBlock;
-        console.log(`Starting from block ${this.currentBlockNumber}`);
-      }
-    } catch (error) {
-      console.error('Error initializing sync state:', error);
+    const syncState = await this.syncStateRepo.findOne({ where: { key: 'main' } });
+    
+    // The initial migration creates the row with block 0
+    if (syncState && syncState.lastBlockNumber !== '0') {
+      this.currentBlockNumber = parseInt(syncState.lastBlockNumber) + 1;
+      console.log(`Resuming from block ${this.currentBlockNumber}`);
+    } else {
       this.currentBlockNumber = config.startBlock;
+      console.log(`Starting from block ${this.currentBlockNumber}`);
     }
   }
 
@@ -201,30 +194,15 @@ export class BlockScanner {
         this.getLogsInParallel(blockNumbers)
       ]);
       
-      // Check for snapshot creation once per batch (using the latest block in the batch)
-      // This prevents duplicate snapshots when processing blocks in parallel
-      const latestBlock = blocks[blocks.length - 1];
-      if (latestBlock) {
-        await this.snapshotService.checkAndCreateSnapshot(
-          blockNumbers[blockNumbers.length - 1], 
-          latestBlock.timestamp
-        );
+      // Process blocks in order. Balances and stakes are running totals, so blocks
+      // processed side by side would overwrite each other's updates.
+      for (let i = 0; i < blockNumbers.length; i++) {
+        await this.processBlockData(blocks[i], allLogs[i] || [], blockNumbers[i]);
       }
-      
-      // Process each block with its corresponding logs
-      const blockPromises = blockNumbers.map(async (blockNumber, index) => {
-        const block = blocks[index];
-        const logs = allLogs[index] || [];
-        
-        if (!block) {
-          console.warn(`Block ${blockNumber} not found`);
-          return;
-        }
-        
-        return this.processBlockData(block, logs, blockNumber);
-      });
-      
-      await Promise.all(blockPromises);
+
+      // Check for snapshot creation once per batch, with the batch's events included
+      const lastIndex = blockNumbers.length - 1;
+      await this.snapshotService.checkAndCreateSnapshot(blockNumbers[lastIndex], blocks[lastIndex].timestamp);
     } catch (error) {
       console.error(`Error processing batch ${blockNumbers[0]}-${blockNumbers[blockNumbers.length - 1]}:`, error);
       throw error;
@@ -347,77 +325,12 @@ export class BlockScanner {
       console.log(`Scanning block ${blockNumber}`);
       
       const block = await this.getBlockWithRetry(blockNumber);
-      if (!block) {
-        console.warn(`Block ${blockNumber} not found`);
-        return;
-      }
-
-      // Get logs for the block
       const logs = await this.getLogsWithRetry(blockNumber);
 
-      // Filter logs for our contracts
-      const nodeManagerAddress = this.nodeManagerContract.target?.toString().toLowerCase();
-      const stfuelAddress = this.stfuelContract.target?.toString().toLowerCase();
-      
-      if (logs.length > 0) {
-        console.log(`Total logs in block: ${logs.length}`);
-      }
+      await this.processBlockData(block, logs, blockNumber);
 
-      const nodeManagerLogs = logs.filter((log: any) => 
-        log.address.toLowerCase() === nodeManagerAddress
-      );
-
-      const stfuelLogs = logs.filter((log: any) => 
-        log.address.toLowerCase() === stfuelAddress
-      );
-
-      // Check if we need to create a snapshot (based on block timestamp) - ALWAYS check, regardless of events
+      // Always check, regardless of events
       await this.snapshotService.checkAndCreateSnapshot(blockNumber, block.timestamp);
-
-      // Skip event processing if no relevant events found
-      if (nodeManagerLogs.length === 0 && stfuelLogs.length === 0) {
-        return;
-      }
-
-      // Process events within a database transaction
-      const queryRunner = AppDataSource.createQueryRunner();
-      await queryRunner.connect();
-      await queryRunner.startTransaction();
-
-      try {
-        // Parse and save events to database
-        let nodeManagerResult: { events: any[], wasNew: boolean } = { events: [], wasNew: false };
-        let stfuelResult: { events: any[], wasNew: boolean } = { events: [], wasNew: false };
-
-        if (nodeManagerLogs.length > 0) {
-          nodeManagerResult = await this.eventProcessor.processNodeManagerEvents(nodeManagerLogs, block.timestamp, queryRunner);
-          console.log(`Processed ${nodeManagerLogs.length} NodeManager events`);
-        }
-
-        if (stfuelLogs.length > 0) {
-          stfuelResult = await this.eventProcessor.processStfuelEvents(stfuelLogs, block.timestamp, queryRunner);
-          console.log(`Processed ${stfuelLogs.length} sTFuel events`);
-        }
-
-        // Only process normalized events if we have new events (not duplicates)
-        if (nodeManagerResult.wasNew || stfuelResult.wasNew) {
-          await this.processNormalizedEvents(nodeManagerResult.events, stfuelResult.events, blockNumber, queryRunner);
-          console.log(`Processed normalized events for block ${blockNumber}`);
-        } else {
-          console.log(`Block ${blockNumber} already processed, skipping normalized event processing`);
-        }
-
-        // Commit the transaction
-        await queryRunner.commitTransaction();
-      } catch (error) {
-        // Rollback the transaction on error
-        await queryRunner.rollbackTransaction();
-        throw error;
-      } finally {
-        // Release the query runner
-        await queryRunner.release();
-      }
-
     } catch (error) {
       console.error(`Error scanning block ${blockNumber}:`, error);
       throw error;
@@ -429,7 +342,11 @@ export class BlockScanner {
     
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        return await this.provider.getBlock(blockNumber, true);
+        const block = await this.provider.getBlock(blockNumber, true);
+        // The RPC can lag behind its own latest block number. Skipping the block
+        // would lose its events for good.
+        if (!block) throw new Error('block not found');
+        return block;
       } catch (error: any) {
         lastError = error;
         console.warn(`Failed to get block ${blockNumber} (attempt ${attempt + 1}):`, error.message);
@@ -481,34 +398,13 @@ export class BlockScanner {
   }
 
   private async processNormalizedEvents(nodeManagerEvents: any[], stfuelEvents: any[], blockNumber: number, queryRunner?: QueryRunner): Promise<void> {
-    try {
-      // Process NodeManager events directly from parsed events
-      for (const event of nodeManagerEvents) {
-        try {
-          await this.normalizedEventProcessor.processNodeManagerEvent(event, queryRunner);
-        } catch (error) {
-          console.error(`Error processing normalized NodeManager event:`, error);
-          // Continue processing other events
-        }
-      }
-
-      // Process sTFuel events directly from parsed events
-      for (const event of stfuelEvents) {
-        try {
-          await this.normalizedEventProcessor.processStfuelEvent(event, queryRunner);
-        } catch (error) {
-          console.error(`Error processing normalized sTFuel event:`, error);
-          // Continue processing other events
-        }
-      }
-
-      if (nodeManagerEvents.length > 0 || stfuelEvents.length > 0) {
-        console.log(`Processed ${nodeManagerEvents.length} normalized NodeManager events and ${stfuelEvents.length} normalized sTFuel events for block ${blockNumber}`);
-      }
-    } catch (error) {
-      console.error(`Error processing normalized events for block ${blockNumber}:`, error);
-      // Don't throw - we want to continue scanning even if normalized processing fails
+    for (const event of nodeManagerEvents) {
+      await this.normalizedEventProcessor.processNodeManagerEvent(event, queryRunner);
     }
+    for (const event of stfuelEvents) {
+      await this.normalizedEventProcessor.processStfuelEvent(event, queryRunner);
+    }
+    console.log(`Processed ${nodeManagerEvents.length} normalized NodeManager events and ${stfuelEvents.length} normalized sTFuel events for block ${blockNumber}`);
   }
 
   private isLiveScanning(currentBlock: number, latestBlock: number): boolean {
