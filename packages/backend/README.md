@@ -372,6 +372,34 @@ The service includes comprehensive logging and error handling:
 
 MIT
 
+## Rebuilding Balances
+
+Older versions could lose events or miscount balances, node stakes and redemptions. This recalculates
+them from the stored events. By default it only reports what differs. It works in temporary tables, so
+the backend can keep running:
+
+```bash
+docker run --rm --network host --env-file packages/backend/.env stfuel-backend:latest node dist/cli/rebuild.js
+```
+
+The report compares the rebuilt balances with the supply on the chain. If they don't match, the
+database is missing events. Add `--from-chain` to read all events again, from `START_BLOCK` to the last
+scanned block. With the public Theta RPC this can take hours.
+
+To write the result, back up the database, stop the backend and add `--apply`:
+
+```bash
+pg_dump "$DATABASE_URL" > stfuel-backup.sql
+docker stop stfuel-backend
+docker run --rm --network host --env-file packages/backend/.env stfuel-backend:latest node dist/cli/rebuild.js --apply
+docker start stfuel-backend
+```
+
+If you used `--from-chain` for the report, add it here too. Outside Docker, use `npm run rebuild` and
+`npm run rebuild -- --apply`. `--report <file>` saves all
+differences as JSON. `START_BLOCK` must not be later than the first event of the contracts. Servers,
+managed nodes, admin users and past hourly snapshots are not changed.
+
 ## Moving an Edge Node Manager
 
 To move the nodes themselves, follow "Moving to a New Server" in the
