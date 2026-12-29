@@ -47,6 +47,32 @@ export interface CreateNodeRequest {
   keystore?: object;
 }
 
+/** A node that runs outside of any Edge Node Manager */
+export interface ExternalNode {
+  id: number;
+  nodeId: string;
+  address?: string;
+  summary: string | null;
+  rpcUrl: string | null;
+  /** null when the node has no RPC URL to check */
+  isRunning: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateExternalNodeRequest {
+  name: string;
+  address?: string;
+  summary?: string;
+  rpcUrl?: string;
+}
+
+export interface UpdateExternalNodeRequest {
+  name?: string;
+  summary?: string;
+  rpcUrl?: string;
+}
+
 export interface SetNodeFeeRequest {
   rewardWallet: string;
   splitFee: number;
@@ -173,6 +199,38 @@ class AdminApi {
     return this.request<NodeWithDetails>('/nodes', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async getExternalNodes(): Promise<{ nodes: ExternalNode[] }> {
+    return this.request<{ nodes: ExternalNode[] }>('/external-nodes', {
+      method: 'GET',
+    });
+  }
+
+  async createExternalNode(data: CreateExternalNodeRequest): Promise<ExternalNode> {
+    return this.request<ExternalNode>('/external-nodes', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateExternalNode(id: number, data: UpdateExternalNodeRequest): Promise<ExternalNode> {
+    return this.request<ExternalNode>(`/external-nodes/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async refreshExternalNode(id: number): Promise<ExternalNode> {
+    return this.request<ExternalNode>(`/external-nodes/${id}/refresh`, {
+      method: 'POST',
+    });
+  }
+
+  async removeExternalNode(id: number): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/external-nodes/${id}/remove`, {
+      method: 'POST',
     });
   }
 

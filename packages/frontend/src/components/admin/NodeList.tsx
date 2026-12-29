@@ -38,13 +38,18 @@ export interface NodeWithEdgeData {
   id: number;
   nodeId: string;
   address?: string;
-  serverId: number;
+  serverId: number | null;
   serverIp: string;
+  isExternal?: boolean;
+  rpcUrl?: string | null;
   summary?: string | null;
   keystore?: object | null;
-  isRunning?: boolean;
+  /** null when an external node has no RPC URL to check */
+  isRunning?: boolean | null;
   edgeNodeData?: EdgeNodeData | null;
 }
+
+const EXTERNAL_LABEL = 'External';
 
 const shortenAddress = (address?: string) => {
   if (!address) return 'N/A';
@@ -77,7 +82,10 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
       } else {
         setIsInitialLoad(true);
       }
-      const response = await adminApi.getServers();
+      const [response, external] = await Promise.all([
+        adminApi.getServers(),
+        adminApi.getExternalNodes(),
+      ]);
       const allNodes: NodeWithEdgeData[] = [];
 
       for (const server of response.servers) {
@@ -88,6 +96,15 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
             serverIp: server.ipAddress,
           });
         }
+      }
+
+      for (const node of external.nodes) {
+        allNodes.push({
+          ...node,
+          serverId: null,
+          serverIp: EXTERNAL_LABEL,
+          isExternal: true,
+        });
       }
 
       const nodesWithEdgeData = await Promise.all(
@@ -176,7 +193,7 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
     const isFaulty = edgeNode?.isFaulty ?? false;
     const nodeType = edgeNode?.nodeType ?? 'N/A';
     const statusLabel = edgeNode ? (isActive ? 'Active' : 'Inactive') : 'N/A';
-    const isRunning = node.isRunning ?? false;
+    const isUnmonitored = node.isExternal && node.isRunning === null;
 
     return (
       <tr
@@ -186,8 +203,9 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
         <td className="px-4 py-3">
           <div className="flex items-center gap-2">
             <span
+              title={isUnmonitored ? 'Not monitored' : node.isRunning ? 'Running' : 'Not running'}
               className={`inline-block w-2 h-2 rounded-full ${
-                isRunning ? 'bg-green-500' : 'bg-red-500'
+                isUnmonitored ? 'bg-gray-500' : node.isRunning ? 'bg-green-500' : 'bg-red-500'
               }`}
             />
             {node.nodeId}
@@ -233,7 +251,7 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">Managed Nodes</h2>
+        <h2 className="text-2xl font-bold">Nodes</h2>
         {isRefreshing && (
           <span className="text-sm text-gray-400 flex items-center gap-2">
             <span className="inline-block w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></span>
@@ -244,7 +262,7 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
       
       {nodes.length === 0 && !isInitialLoad && (
         <div className="text-center py-8 text-gray-400">
-          No managed nodes found. Add a node to get started.
+          No nodes found. Add a node to get started.
         </div>
       )}
 

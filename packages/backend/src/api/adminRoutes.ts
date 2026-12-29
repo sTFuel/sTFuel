@@ -6,11 +6,16 @@ import { EdgeNode } from '../database/entities/EdgeNode';
 import { Address } from '../database/entities/Address';
 import { AdminAuthService } from '../services/AdminAuthService';
 import { EdgeNodeManagerService, NodeStatus } from '../services/EdgeNodeManagerService';
+import { ExternalNodeService } from '../services/ExternalNodeService';
+import { ExternalNodeError } from '../services/nodeSummary';
 import { adminAuthMiddleware, AuthenticatedRequest } from '../middleware/adminAuth';
 
 const router = Router();
 const adminAuthService = new AdminAuthService();
 const edgeNodeManagerService = new EdgeNodeManagerService();
+const externalNodeService = new ExternalNodeService();
+
+const EXTERNAL_NODE_MESSAGE = 'External nodes are not controlled through the manager';
 
 const normalizeAddress = (rawAddress?: string | null): string | null => {
   if (!rawAddress) return null;
@@ -87,10 +92,12 @@ const syncExistingNodesForServer = async (server: Server): Promise<void> => {
           addressEntity = await addressRepo.save(addressEntity);
         }
 
-        const existingByNode = await managedNodeRepo.findOne({ where: { nodeId: node.name } });
+        const existingByNode = await managedNodeRepo.findOne({
+          where: { nodeId: node.name, serverId: server.id },
+        });
         const existingByAddress = await managedNodeRepo.findOne({ where: { addressId: addressEntity.id } });
 
-        if (existingByNode || existingByAddress) {
+        if (existingByNode || (existingByAddress && existingByAddress.serverId !== null)) {
           continue;
         }
 
@@ -102,6 +109,17 @@ const syncExistingNodesForServer = async (server: Server): Promise<void> => {
         }
 
         const summary = extractSummaryFromStatus(status);
+
+        if (existingByAddress) {
+          await externalNodeService.adopt(existingByAddress, {
+            serverId: server.id,
+            nodeId: node.name,
+            keystore,
+            summary,
+            isRunning: node.status?.toLowerCase() === 'running',
+          });
+          continue;
+        }
 
         const managedNode = managedNodeRepo.create({
           addressId: addressEntity.id,
@@ -347,10 +365,12 @@ router.post('/nodes', adminAuthMiddleware, async (req: AuthenticatedRequest, res
       addressEntity = await addressRepo.save(addressEntity);
     }
 
-    const existingByNode = await managedNodeRepo.findOne({ where: { nodeId: nodeName } });
+    const existingByNode = await managedNodeRepo.findOne({
+      where: { nodeId: nodeName, serverId: server.id },
+    });
     const existingByAddress = await managedNodeRepo.findOne({ where: { addressId: addressEntity.id } });
 
-    if (existingByNode || existingByAddress) {
+    if (existingByNode || (existingByAddress && existingByAddress.serverId !== null)) {
       res.status(400).json({ error: 'A managed node with this address or node name already exists' });
       return;
     }
@@ -370,6 +390,30 @@ router.post('/nodes', adminAuthMiddleware, async (req: AuthenticatedRequest, res
       } catch (error) {
         console.warn('Failed to fetch keystore:', error);
       }
+    }
+
+    // An external node with this address becomes managed
+    if (existingByAddress) {
+      await externalNodeService.adopt(existingByAddress, {
+        serverId: server.id,
+        nodeId: nodeName,
+        keystore: nodeKeystore || null,
+        summary,
+        isRunning,
+      });
+      const adopted = await managedNodeRepo.findOneOrFail({ where: { id: existingByAddress.id } });
+      res.status(201).json({
+        id: adopted.id,
+        addressId: adopted.addressId,
+        serverId: adopted.serverId,
+        nodeId: adopted.nodeId,
+        address: addressEntity.address,
+        summary: adopted.summary,
+        isRunning: adopted.isRunning,
+        createdAt: adopted.createdAt,
+        updatedAt: adopted.updatedAt,
+      });
+      return;
     }
 
     // Create managed node record
@@ -401,6 +445,64 @@ router.post('/nodes', adminAuthMiddleware, async (req: AuthenticatedRequest, res
   }
 });
 
+const handleExternalNodeRequest =
+  (action: string, handler: (req: AuthenticatedRequest, res: Response) => Promise<void>) =>
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      await handler(req, res);
+    } catch (error: any) {
+      if (error instanceof ExternalNodeError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      console.error(`Failed to ${action} external node:`, error);
+      res.status(500).json({ error: `Failed to ${action} external node` });
+    }
+  };
+
+// External nodes: tracked by sTFuel, not controlled by any manager.
+// GET and POST only, because those are the methods the CORS setup allows.
+router.get(
+  '/external-nodes',
+  adminAuthMiddleware,
+  handleExternalNodeRequest('list', async (_req, res) => {
+    res.json({ nodes: await externalNodeService.list() });
+  })
+);
+
+router.post(
+  '/external-nodes',
+  adminAuthMiddleware,
+  handleExternalNodeRequest('add', async (req, res) => {
+    res.status(201).json(await externalNodeService.create(req.body));
+  })
+);
+
+router.post(
+  '/external-nodes/:id',
+  adminAuthMiddleware,
+  handleExternalNodeRequest('update', async (req, res) => {
+    res.json(await externalNodeService.update(Number(req.params.id), req.body));
+  })
+);
+
+router.post(
+  '/external-nodes/:id/remove',
+  adminAuthMiddleware,
+  handleExternalNodeRequest('remove', async (req, res) => {
+    await externalNodeService.remove(Number(req.params.id));
+    res.json({ success: true });
+  })
+);
+
+router.post(
+  '/external-nodes/:id/refresh',
+  adminAuthMiddleware,
+  handleExternalNodeRequest('refresh', async (req, res) => {
+    res.json(await externalNodeService.refresh(Number(req.params.id)));
+  })
+);
+
 // Start node
 router.post('/nodes/:id/start', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -415,6 +517,11 @@ router.post('/nodes/:id/start', adminAuthMiddleware, async (req: AuthenticatedRe
 
     if (!node) {
       res.status(404).json({ error: 'Node not found' });
+      return;
+    }
+
+    if (!node.server) {
+      res.status(400).json({ error: EXTERNAL_NODE_MESSAGE });
       return;
     }
 
@@ -450,6 +557,11 @@ router.post('/nodes/:id/stop', adminAuthMiddleware, async (req: AuthenticatedReq
 
     if (!node) {
       res.status(404).json({ error: 'Node not found' });
+      return;
+    }
+
+    if (!node.server) {
+      res.status(400).json({ error: EXTERNAL_NODE_MESSAGE });
       return;
     }
 
@@ -510,6 +622,11 @@ router.post('/nodes/:id/set-fee', adminAuthMiddleware, async (req: Authenticated
 
     if (!node) {
       res.status(404).json({ error: 'Node not found' });
+      return;
+    }
+
+    if (!node.server) {
+      res.status(400).json({ error: EXTERNAL_NODE_MESSAGE });
       return;
     }
 
@@ -639,7 +756,7 @@ router.post('/servers/:id/refresh', adminAuthMiddleware, async (req: Authenticat
               const existingByAddress = await managedNodeRepo.findOne({
                 where: { addressId: addressEntity.id },
               });
-              if (existingByAddress) {
+              if (existingByAddress && existingByAddress.serverId !== null) {
                 console.warn(
                   `ManagedNode already exists for address ${normalizedAddress}, skipping creation`
                 );
@@ -654,6 +771,17 @@ router.post('/servers/:id/refresh', adminAuthMiddleware, async (req: Authenticat
               }
 
               const summary = extractSummaryFromStatus(nodeStatus);
+
+              if (existingByAddress) {
+                await externalNodeService.adopt(existingByAddress, {
+                  serverId: server.id,
+                  nodeId: node.name,
+                  keystore,
+                  summary,
+                  isRunning,
+                });
+                continue;
+              }
 
               managedNode = managedNodeRepo.create({
                 addressId: addressEntity.id,

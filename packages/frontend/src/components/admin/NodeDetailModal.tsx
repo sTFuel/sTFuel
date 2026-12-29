@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getNodeManagerContract } from '@/contracts/sTFuelContract';
 import { formatTFuelBigInt, calculateNetStaked } from '@/lib/formatters';
 import type { NodeWithEdgeData } from './NodeList';
+import { ExternalNodeControls } from './ExternalNodeControls';
 
 interface RewardDistributionResponse {
   type: string;
@@ -347,7 +348,9 @@ export const NodeDetailModal = ({ node, onClose, onUpdated }: NodeDetailModalPro
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-2xl font-semibold">{node.nodeId}</h3>
-            <p className="text-sm text-gray-400">Server: {node.serverIp}</p>
+            <p className="text-sm text-gray-400">
+              {node.isExternal ? 'External node, not controlled by a manager' : `Server: ${node.serverIp}`}
+            </p>
           </div>
           <button
             onClick={onClose}
@@ -433,6 +436,9 @@ export const NodeDetailModal = ({ node, onClose, onUpdated }: NodeDetailModalPro
           </div>
         </div>
 
+        {node.isExternal ? (
+          <ExternalNodeControls node={node} onClose={onClose} onUpdated={onUpdated} />
+        ) : (
         <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
             <h4 className="mb-4 text-lg font-semibold">Node Controls</h4>
@@ -479,6 +485,7 @@ export const NodeDetailModal = ({ node, onClose, onUpdated }: NodeDetailModalPro
             </button>
           </div>
         </div>
+        )}
 
         <div className="mt-6 rounded-xl border border-gray-800 bg-gray-900/60 p-4">
           <div className="flex flex-col gap-4">
