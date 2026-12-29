@@ -2,6 +2,7 @@
 import { useState, useEffect, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { adminApi, Server } from '@/lib/adminApi';
 import toast from 'react-hot-toast';
+import { EditServerForm } from './EditServerForm';
 
 export interface ServerListRef {
   refresh: () => void;
@@ -12,6 +13,7 @@ export const ServerList = forwardRef<ServerListRef, { onRefresh?: () => void }>(
   const [servers, setServers] = useState<Server[]>([]);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [editingServerId, setEditingServerId] = useState<number | null>(null);
   const [refreshingServerId, setRefreshingServerId] = useState<number | null>(null);
 
   const fetchServers = useCallback(async (isRefresh = false) => {
@@ -65,6 +67,14 @@ export const ServerList = forwardRef<ServerListRef, { onRefresh?: () => void }>(
     }
   };
 
+  const handleServerSaved = (updatedServer: Server) => {
+    setServers((prevServers) =>
+      prevServers.map((server) => (server.id === updatedServer.id ? updatedServer : server))
+    );
+    setEditingServerId(null);
+    onRefresh?.();
+  };
+
   if (isInitialLoad) {
     return <div className="text-center py-8">Loading servers...</div>;
   }
@@ -105,6 +115,13 @@ export const ServerList = forwardRef<ServerListRef, { onRefresh?: () => void }>(
                   {server.isHealthy ? 'Healthy' : 'Unhealthy'}
                 </span>
               </div>
+              <div className="flex gap-2">
+              <button
+                onClick={() => setEditingServerId(editingServerId === server.id ? null : server.id)}
+                className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-medium text-white transition cursor-pointer"
+              >
+                Edit
+              </button>
               <button
                 onClick={() => handleRefreshServer(server.id)}
                 disabled={refreshingServerId === server.id}
@@ -113,7 +130,15 @@ export const ServerList = forwardRef<ServerListRef, { onRefresh?: () => void }>(
               >
                 {refreshingServerId === server.id ? 'Refreshing...' : 'Refresh'}
               </button>
+              </div>
             </div>
+            {editingServerId === server.id && (
+              <EditServerForm
+                server={server}
+                onSaved={handleServerSaved}
+                onCancel={() => setEditingServerId(null)}
+              />
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <div className="text-gray-400">Max Nodes</div>

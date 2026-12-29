@@ -61,7 +61,7 @@ cp env.example .env
 3. Configure your `.env` file:
 ```env
 # Blockchain Configuration
-THETA_RPC_URL=https://eth-rpc-api.thetatoken.org/rpc
+THETA_RPC_URLS=https://eth-rpc-api.thetatoken.org/rpc
 NODE_MANAGER_ADDRESS=0x...
 STFUEL_ADDRESS=0x...
 START_BLOCK=0
@@ -127,7 +127,7 @@ docker run -d \
   --name stfuel-backend \
   -p 4000:4000 \
   -e DATABASE_URL="postgresql://username:password@host:5432/stfuel_tracker" \
-  -e THETA_RPC_URLS="https://eth-rpc-api.thetatoken.org/rpc,https://eth-rpc-api-testnet.thetatoken.org/rpc" \
+  -e THETA_RPC_URLS="https://eth-rpc-api.thetatoken.org/rpc" \
   -e NODE_MANAGER_ADDRESS="0x..." \
   -e STFUEL_ADDRESS="0x..." \
   -e PORT="4000" \
@@ -146,11 +146,12 @@ All environment variables from `env.example` must be provided when running the c
 
 **Required:**
 - `DATABASE_URL` - PostgreSQL connection string (external database)
-- `THETA_RPC_URLS` - Comma-separated RPC endpoints
+- `THETA_RPC_URLS` - Comma-separated RPC endpoints, all on the network the contracts are on. If unset, testnet is used
 - `NODE_MANAGER_ADDRESS` - NodeManager contract address
 - `STFUEL_ADDRESS` - sTFuel contract address
 
 **Optional (with defaults):**
+- `EDGE_NODE_MANAGER_API_KEY` - `API_KEY` of the Edge Node Managers, the same for all servers (needed for the admin page)
 - `PORT` - Server port (default: 4000)
 - `NODE_ENV` - Environment mode (default: development)
 - `LOG_LEVEL` - Logging level (default: info)
@@ -183,12 +184,12 @@ docker run -d \
 ```
 
 **Option 2: Use --env-file at runtime (recommended for production)**
-- Exclude `.env` from build (it's excluded by default in `.dockerignore`)
+- Exclude `.env` from the build by uncommenting it in `.dockerignore`, or build where there is no `.env`
 - Pass environment variables at container startup
 - More secure as secrets aren't baked into the image
 
 ```bash
-# Build without .env (default)
+# Build without .env
 docker build -t stfuel-backend:latest -f packages/backend/Dockerfile packages/backend/
 
 # Run with environment file (Linux with host network)
@@ -370,6 +371,20 @@ The service includes comprehensive logging and error handling:
 ## License
 
 MIT
+
+## Moving an Edge Node Manager
+
+To move the nodes themselves, follow "Moving to a New Server" in the
+[een-manager README](https://github.com/sTFuel/een-manager#moving-to-a-new-server).
+Then link the new machine in the admin page, in one of two ways:
+
+- **The whole server moved:** press Edit on the server and enter the new address. The nodes stay linked.
+- **Nodes move one by one:** add the new machine as a second server. A node is reassigned to it,
+  recognized by its wallet address, once it runs there and is stopped on the old one. This happens at the
+  next Refresh or hourly check.
+
+An address is a host, `host:port`, or an `https://` URL. Without https, the API key and the
+keystores travel unencrypted.
 
 ## External nodes
 

@@ -54,13 +54,15 @@ export class ServerHealthService {
       this.stopPeriodicHealthChecks();
     }
 
+    // An uncaught rejection here would shut the whole backend down
+    const check = () =>
+      this.checkAllServers().catch((error) => console.error('Server health check failed:', error));
+
     // Run immediately
-    this.checkAllServers();
+    check();
 
     // Then run periodically
-    this.healthCheckInterval = setInterval(() => {
-      this.checkAllServers();
-    }, intervalMinutes * 60 * 1000);
+    this.healthCheckInterval = setInterval(check, intervalMinutes * 60 * 1000);
   }
 
   stopPeriodicHealthChecks(): void {

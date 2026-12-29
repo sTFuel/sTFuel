@@ -49,13 +49,13 @@ export const AddServerForm = ({ onSuccess }: AddServerFormProps) => {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-sm font-medium mb-2">
-            IP Address
+            Address
           </label>
           <input
             type="text"
             value={ipAddress}
             onChange={(e) => setIpAddress(e.target.value)}
-            placeholder="192.168.1.100"
+            placeholder="192.168.1.100, host:3000 or https://nodes.example.com"
             className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             required
           />

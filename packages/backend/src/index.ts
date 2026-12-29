@@ -70,7 +70,7 @@ class Application {
   }
 
   private setupGracefulShutdown(): void {
-    const shutdown = async (signal: string) => {
+    const shutdown = async (signal: string, exitCode: number = 0) => {
       if (this.isShuttingDown) {
         logger.warn('Shutdown already in progress...');
         return;
@@ -93,7 +93,7 @@ class Application {
         await AppDataSource.destroy();
 
         logger.info('✅ Graceful shutdown completed');
-        process.exit(0);
+        process.exit(exitCode);
       } catch (error) {
         logger.error('Error during shutdown:', error);
         process.exit(1);
@@ -108,13 +108,13 @@ class Application {
     // Handle uncaught exceptions
     process.on('uncaughtException', (error) => {
       logger.error('Uncaught Exception:', error);
-      shutdown('uncaughtException');
+      shutdown('uncaughtException', 1);
     });
 
     // Handle unhandled promise rejections
     process.on('unhandledRejection', (reason, promise) => {
       logger.error('Unhandled Rejection at:', promise, 'reason:', reason);
-      shutdown('unhandledRejection');
+      shutdown('unhandledRejection', 1);
     });
   }
 

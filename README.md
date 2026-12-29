@@ -77,7 +77,7 @@ npm run dev:frontend
 npm run build:frontend
 
 # Production
-npm start:frontend
+npm run start:frontend
 ```
 
 ### 2. Backend (`packages/backend`)
@@ -118,7 +118,7 @@ A Node.js/TypeScript backend service that tracks events from Theta Blockchain co
    Configure your `.env` file:
    ```env
    # Blockchain Configuration
-   THETA_RPC_URLS=https://eth-rpc-api.thetatoken.org/rpc,https://eth-rpc-api-testnet.thetatoken.org/rpc
+   THETA_RPC_URLS=https://eth-rpc-api.thetatoken.org/rpc
    NODE_MANAGER_ADDRESS=0x...
    STFUEL_ADDRESS=0x...
    START_BLOCK=0
@@ -168,7 +168,7 @@ npm run dev:backend
 npm run build:backend
 
 # Production
-npm start:backend
+npm run start:backend
 ```
 
 **GraphQL API:**
@@ -264,8 +264,8 @@ npm run build:frontend   # Build frontend only
 npm run build:backend    # Build backend only
 
 # Production
-npm start:frontend       # Start frontend production server
-npm start:backend        # Start backend production server
+npm run start:frontend       # Start frontend production server
+npm run start:backend        # Start backend production server
 ```
 
 ## Architecture

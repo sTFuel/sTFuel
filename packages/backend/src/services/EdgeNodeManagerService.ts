@@ -1,5 +1,10 @@
 import fetch from 'node-fetch';
 import { config } from '../config/environment';
+import { serverBaseUrl } from './serverAddress';
+
+// Without a limit, a server that was switched off blocks the block scanner
+const READ_TIMEOUT_MS = 15_000;
+const ACTION_TIMEOUT_MS = 60_000;
 
 export interface NodeStatus {
   container?: {
@@ -60,7 +65,7 @@ export class EdgeNodeManagerService {
     endpoint: string,
     body?: any
   ): Promise<any> {
-    const url = `http://${ipAddress}${endpoint}`;
+    const url = `${serverBaseUrl(ipAddress)}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -69,20 +74,12 @@ export class EdgeNodeManagerService {
       headers['x-api-key'] = this.apiKey;
     }
 
-    const options: {
-      method: string;
-      headers: Record<string, string>;
-      body?: string;
-    } = {
+    const response = await fetch(url, {
       method,
       headers,
-    };
-
-    if (body) {
-      options.body = JSON.stringify(body);
-    }
-
-    const response = await fetch(url, options);
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(method === 'GET' ? READ_TIMEOUT_MS : ACTION_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -99,7 +96,7 @@ export class EdgeNodeManagerService {
         headers['x-api-key'] = this.apiKey;
       }
 
-      const response = await fetch(`http://${ipAddress}/health`, {
+      const response = await fetch(`${serverBaseUrl(ipAddress)}/health`, {
         method: 'GET',
         headers,
         signal: AbortSignal.timeout(5000), // 5 second timeout

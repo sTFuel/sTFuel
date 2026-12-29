@@ -10,9 +10,7 @@
     "migration:generate": "typeorm-ts-node-commonjs migration:generate -d src/database/data-source.ts",
     "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
     "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
-    "test": "node --require ts-node/register --test test/nodeSummary.test.ts test/externalNodes.test.ts",
-    "backfill": "ts-node scripts/backfill-normalized-tables.ts",
-    "test:normalized": "ts-node scripts/test-normalized-tables.ts",
+    "test": "node --require ts-node/register --test --test-concurrency=1 test/nodeSummary.test.ts test/externalNodes.test.ts test/servers.test.ts test/scanner.test.ts",
     "db:reset": "node scripts/reset-database.js",
     "db:force-reset": "node scripts/force-reset-database.js"
   },

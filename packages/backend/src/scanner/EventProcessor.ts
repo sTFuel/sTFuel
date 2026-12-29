@@ -20,30 +20,10 @@ export class EventProcessor {
       console.log(`Saving ${events.length} NodeManager events to database`);
       
       const manager = queryRunner ? queryRunner.manager : AppDataSource.manager;
-      const nodeManagerEventRepo = manager.getRepository(NodeManagerEvent);
+      const newEvents = await this.insertNewEvents(manager.getRepository(NodeManagerEvent), events);
+      console.log(`Saved ${newEvents.length} new NodeManager events`);
       
-      // Process events individually to handle multiple events from same transaction
-      let savedCount = 0;
-      let hasNewEvents = false;
-      
-      for (const event of events) {
-        try {
-          // Try to insert the event
-          const savedEvent = await nodeManagerEventRepo.save(event);
-          savedCount++;
-          hasNewEvents = true;
-        } catch (duplicateError: any) {
-          if (duplicateError.code === '23505') { // Unique constraint violation
-            console.log('Event already exists, skipping:', event.transactionHash, event.logIndex);
-          } else {
-            console.error('Error saving individual NodeManager event:', duplicateError);
-            throw duplicateError; // Re-throw non-duplicate errors
-          }
-        }
-      }
-      console.log(`Successfully processed ${savedCount} NodeManager events`);
-      
-      return { events, wasNew: hasNewEvents };
+      return { events: newEvents, wasNew: newEvents.length > 0 };
     } else {
       console.log('No NodeManager events to save');
       return { events, wasNew: false };
@@ -99,30 +79,10 @@ export class EventProcessor {
       console.log(`Saving ${events.length} sTFuel events to database`);
       
       const manager = queryRunner ? queryRunner.manager : AppDataSource.manager;
-      const stfuelEventRepo = manager.getRepository(StfuelEvent);
+      const newEvents = await this.insertNewEvents(manager.getRepository(StfuelEvent), events);
+      console.log(`Saved ${newEvents.length} new sTFuel events`);
       
-      // Process events individually to handle multiple events from same transaction
-      let savedCount = 0;
-      let hasNewEvents = false;
-      
-      for (const event of events) {
-        try {
-          // Try to insert the event
-          const savedEvent = await stfuelEventRepo.save(event);
-          savedCount++;
-          hasNewEvents = true;
-        } catch (duplicateError: any) {
-          if (duplicateError.code === '23505') { // Unique constraint violation
-            console.log('Event already exists, skipping:', event.transactionHash, event.logIndex);
-          } else {
-            console.error('Error saving individual sTFuel event:', duplicateError);
-            throw duplicateError; // Re-throw non-duplicate errors
-          }
-        }
-      }
-      console.log(`Successfully processed ${savedCount} sTFuel events`);
-      
-      return { events, wasNew: hasNewEvents };
+      return { events: newEvents, wasNew: newEvents.length > 0 };
     } else {
       console.log('No sTFuel events to save');
       return { events, wasNew: false };
@@ -169,6 +129,31 @@ export class EventProcessor {
     });
 
     return events;
+  }
+
+  /**
+   * Inserts the events that aren't stored yet and returns only those. A failed
+   * insert would abort the surrounding transaction, so duplicates are skipped by
+   * the database instead of being caught here.
+   */
+  private async insertNewEvents<T extends NodeManagerEvent | StfuelEvent>(
+    repo: Repository<T>,
+    events: Partial<T>[]
+  ): Promise<Partial<T>[]> {
+    const newEvents: Partial<T>[] = [];
+    for (const event of events) {
+      const result = await repo
+        .createQueryBuilder()
+        .insert()
+        .values(event as any)
+        .orIgnore()
+        .returning('id')
+        .execute();
+      if (result.raw.length > 0) {
+        newEvents.push(event);
+      }
+    }
+    return newEvents;
   }
 
   private getEventNameFromTopic(topic: string): string {
@@ -230,6 +215,8 @@ export class EventProcessor {
         switch (eventName) {
           // NodeManager Events
           case 'TFuelStaked':
+          case 'NodeMarkedAsFaulty':
+          case 'FaultyNodeRecovered':
             if (indexedParams.length >= 1) {
               result.node = indexedParams[0];
               if (log.data && log.data !== '0x') {
@@ -237,7 +224,7 @@ export class EventProcessor {
                   const amount = ethers.getBigInt(log.data);
                   result.amount = amount.toString();
                 } catch (e) {
-                  console.warn('Failed to parse amount from TFuelStaked data:', e);
+                  console.warn(`Failed to parse amount from ${eventName} data:`, e);
                 }
               }
             }
@@ -411,7 +398,7 @@ export class EventProcessor {
                     log.data
                   );
                   result.amount = data[0].toString();
-                  result.unlockTime = data[1].toString();
+                  result.queueIndex = data[1].toString();
                 } catch (e) {
                   console.warn('Failed to parse Claimed data:', e);
                 }
