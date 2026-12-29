@@ -370,3 +370,30 @@ The service includes comprehensive logging and error handling:
 ## License
 
 MIT
+
+## External nodes
+
+An external node runs without an Edge Node Manager. sTFuel tracks it, it can be registered in the
+NodeManager contract and staked to, but it cannot be started, stopped or configured from the admin
+page. Add one under "Add External Node" on the admin page with either:
+
+- the 261-byte node summary (`edgecore.GetEdgeNodeSummary`), or
+- the RPC URL of the node, for example `http://203.0.113.10:17888`, from which the summary is read.
+
+With an RPC URL the backend checks hourly whether the node answers and updates its public live
+status. The backend must be able to reach that URL, so after moving the backend to another server,
+update any firewall rule that allows it by IP. Without an RPC URL the node is not monitored, and its
+public status stays as it is.
+
+External nodes are `managed_nodes` rows with `serverId = NULL`. They do not depend on a server entry.
+If a manager later reports the same address, the row becomes a managed node of that server.
+
+## Tests
+
+```bash
+createdb stfuel_test
+TEST_DATABASE_URL=postgresql://localhost:5432/stfuel_test npm test
+```
+
+The database is wiped on each run. Its name must contain "test". Without `TEST_DATABASE_URL` only
+the unit tests run.

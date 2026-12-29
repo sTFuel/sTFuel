@@ -5,6 +5,7 @@ import { ServerList, ServerListRef } from '@/components/admin/ServerList';
 import { NodeList, NodeListRef } from '@/components/admin/NodeList';
 import { AddServerForm } from '@/components/admin/AddServerForm';
 import { AddNodeForm } from '@/components/admin/AddNodeForm';
+import { AddExternalNodeForm } from '@/components/admin/AddExternalNodeForm';
 import { useAdmin } from '@/contexts/AdminContext';
 
 export default function AdminDashboard() {
@@ -36,6 +37,9 @@ export default function AdminDashboard() {
           </div>
           <div>
             <AddNodeForm onSuccess={handleRefresh} />
+          </div>
+          <div className="lg:col-span-2">
+            <AddExternalNodeForm onSuccess={handleRefresh} />
           </div>
         </div>
 
