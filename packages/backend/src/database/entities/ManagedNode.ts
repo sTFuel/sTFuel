@@ -17,12 +17,13 @@ export class ManagedNode {
   @JoinColumn({ name: 'addressId' })
   address: Address;
 
-  @Column()
-  serverId: number;
+  /** null for external nodes, which no Edge Node Manager controls */
+  @Column({ type: 'int', nullable: true })
+  serverId: number | null;
 
-  @ManyToOne(() => Server)
+  @ManyToOne(() => Server, { nullable: true })
   @JoinColumn({ name: 'serverId' })
-  server: Server;
+  server: Server | null;
 
   @Column()
   nodeId: string;
@@ -32,6 +33,10 @@ export class ManagedNode {
 
   @Column({ type: 'text', nullable: true })
   summary: string | null;
+
+  /** Edge node RPC used to monitor external nodes; managed nodes are checked through their server */
+  @Column({ type: 'text', nullable: true })
+  rpcUrl: string | null;
 
   @Column({ default: false })
   isRunning: boolean;

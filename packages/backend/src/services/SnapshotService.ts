@@ -1,4 +1,4 @@
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import AppDataSource from '../database/data-source';
 import { HourlySnapshot } from '../database/entities/HourlySnapshot';
 import { NodeManagerEvent } from '../database/entities/NodeManagerEvent';
@@ -8,7 +8,8 @@ import { ManagedNode } from '../database/entities/ManagedNode';
 import { EdgeNode } from '../database/entities/EdgeNode';
 import { Address } from '../database/entities/Address';
 import { ContractManager } from '../contracts/contracts';
-import { EdgeNodeManagerService, NodeStatus } from './EdgeNodeManagerService';
+import { EdgeNodeManagerService, NodeListItem, NodeStatus } from './EdgeNodeManagerService';
+import { ExternalNodeService } from './ExternalNodeService';
 
 export class SnapshotService {
   private snapshotRepo: Repository<HourlySnapshot>;
@@ -16,6 +17,7 @@ export class SnapshotService {
   private stfuelEventRepo: Repository<StfuelEvent>;
   private contractManager: ContractManager;
   private edgeNodeManagerService: EdgeNodeManagerService;
+  private externalNodeService: ExternalNodeService;
   private nextSnapshotTime: number | null = null; // Unix timestamp of next snapshot
 
   constructor() {
@@ -24,6 +26,7 @@ export class SnapshotService {
     this.stfuelEventRepo = AppDataSource.getRepository(StfuelEvent);
     this.contractManager = new ContractManager();
     this.edgeNodeManagerService = new EdgeNodeManagerService();
+    this.externalNodeService = new ExternalNodeService();
   }
 
   async checkAndCreateSnapshot(blockNumber: number, blockTimestamp: number): Promise<void> {
@@ -709,7 +712,7 @@ export class SnapshotService {
                 const existingByAddress = await managedNodeRepo.findOne({
                   where: { addressId: addressEntity.id },
                 });
-                if (existingByAddress) {
+                if (existingByAddress && existingByAddress.serverId !== null) {
                   console.warn(
                     `ManagedNode already exists for address ${normalizedAddress}, skipping creation`
                   );
@@ -725,6 +728,17 @@ export class SnapshotService {
                 }
 
                 const summary = this.extractSummaryFromStatus(nodeStatus);
+
+                if (existingByAddress) {
+                  await this.externalNodeService.adopt(existingByAddress, {
+                    serverId: server.id,
+                    nodeId: node.name,
+                    keystore,
+                    summary,
+                    isRunning,
+                  });
+                  continue;
+                }
 
                 // Create new ManagedNode
                 managedNode = managedNodeRepo.create({
@@ -770,8 +784,14 @@ export class SnapshotService {
         }
       }
 
-      // Update isLive in EdgeNode table for all ManagedNodes
-      const allManagedNodes = await managedNodeRepo.find({ relations: ['address'] });
+      // External nodes have no server; they are checked over their own RPC
+      await this.externalNodeService.refreshAll();
+
+      // Update isLive in EdgeNode table for all nodes on a server
+      const allManagedNodes = await managedNodeRepo.find({
+        where: { serverId: Not(IsNull()) },
+        relations: ['address'],
+      });
       for (const managedNode of allManagedNodes) {
         try {
           const edgeNode = await edgeNodeRepo.findOne({
