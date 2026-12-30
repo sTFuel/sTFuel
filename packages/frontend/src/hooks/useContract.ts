@@ -6,6 +6,18 @@ import { getStfuelContract, getNodeManagerContract, getReferralNFTContract, cont
 import { stfuelContract, nodeManagerContract, referralNFTContract } from '@/lib/blockchainProvider';
 import { formatTFuel, formatTFuelBigInt, getExplorerUrl } from '@/lib/formatters';
 
+// Theta confirms within seconds. Without a limit, a dropped transaction would never finish.
+const CONFIRMATION_TIMEOUT = 120_000;
+
+/** The tip credited by a pokeQueue transaction, or null if it found nothing to process */
+const parseKeeperTip = (txReceipt: ethers.TransactionReceipt | null): bigint | null => {
+  for (const log of txReceipt?.logs ?? []) {
+    const event = nodeManagerContract.interface.parseLog(log);
+    if (event?.name === 'KeeperCredited') return event.args[1];
+  }
+  return null;
+};
+
 export const useContract = () => {
   const { user, getProvider, getSigner, currentChainId, magic } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -101,8 +113,12 @@ export const useContract = () => {
 
   // Helper function to generate error notification message
   const getErrorMessage = useCallback((
-    type: 'mint' | 'burn' | 'burnAndRedeemDirect' | 'setReferralIdToAddress' | 'pokeQueue' | 'stakeTFuel' | 'updateUnstakingNodes' | 'claimTFuel'
+    type: 'mint' | 'burn' | 'burnAndRedeemDirect' | 'setReferralIdToAddress' | 'pokeQueue' | 'stakeTFuel' | 'updateUnstakingNodes' | 'claimTFuel',
+    error?: any
   ): string => {
+    if (error?.code === 'ACTION_REJECTED') return 'Transaction cancelled';
+    if (error?.code === 'NETWORK_ERROR') return 'Your wallet is on another network. Switch it to Theta and try again.';
+    if (error?.code === 'INSUFFICIENT_FUNDS') return 'Not enough TFuel to pay for the transaction';
     switch (type) {
       case 'mint':
         return 'Failed to mint sTFuel';
@@ -124,6 +140,78 @@ export const useContract = () => {
         return 'Transaction failed';
     }
   }, []);
+
+  // Waits for a sent transaction and tells the user how it ended
+  const reportTransaction = useCallback(async (
+    result: unknown,
+    type?: 'mint' | 'burn' | 'burnAndRedeemDirect' | 'setReferralIdToAddress' | 'pokeQueue' | 'stakeTFuel' | 'updateUnstakingNodes' | 'claimTFuel',
+    amount?: string
+  ): Promise<void> => {
+    if (!result || typeof result !== 'object' || !('wait' in result)) return;
+    const txResponse = result as ethers.TransactionResponse;
+    let txHash = txResponse.hash;
+
+    const notify = (message: string, show: typeof toast.success) => {
+      const explorerUrl = getExplorerUrl(txHash, currentChainId);
+      show(
+        (t) => React.createElement(
+          'div',
+          null,
+          React.createElement('div', null, message),
+          explorerUrl && React.createElement(
+            'a',
+            {
+              href: explorerUrl,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              className: 'text-sm underline mt-1 block',
+              onClick: (e: React.MouseEvent) => {
+                e.stopPropagation();
+                toast.dismiss(t.id);
+              }
+            },
+            'View Transaction'
+          )
+        ),
+        { duration: 8000 }
+      );
+    };
+
+    let txReceipt: ethers.TransactionReceipt | null;
+    try {
+      txReceipt = await txResponse.wait(1, CONFIRMATION_TIMEOUT);
+    } catch (waitError: any) {
+      if (waitError?.code === 'TRANSACTION_REPLACED' && !waitError.cancelled && waitError.receipt?.status === 1) {
+        // Sped up in the wallet: the same transaction under another hash
+        txReceipt = waitError.receipt;
+        txHash = waitError.receipt.hash;
+      } else {
+        console.warn('Transaction wait failed:', waitError);
+        if (!type) return;
+        if (waitError?.code === 'TIMEOUT') {
+          notify('The transaction is still waiting to be confirmed', toast);
+        } else {
+          notify(getErrorMessage(type, waitError), toast.error);
+        }
+        return;
+      }
+    }
+    if (!type) return;
+
+    if (type === 'mint') {
+      const minted = await parseMintedEvent(txReceipt, getContractAddresses().stfuel);
+      notify(minted ? getSuccessMessage(type, minted) : getSuccessMessage(type, undefined, amount), toast.success);
+    } else if (type === 'pokeQueue') {
+      const tip = parseKeeperTip(txReceipt);
+      if (tip === null) {
+        notify('The queue was already up to date, so there was no reward', toast);
+      } else {
+        notify(`Queue updated. You earned ${formatTFuelBigInt(tip)} TFuel, which you can claim on the wallet page.`, toast.success);
+      }
+    } else {
+      notify(getSuccessMessage(type, amount), toast.success);
+    }
+  }, [currentChainId, getSuccessMessage, getErrorMessage, parseMintedEvent]);
 
   const executeContractFunction = useCallback(async <T>(
     contractFunction: () => Promise<T>,
@@ -147,70 +235,7 @@ export const useContract = () => {
     try {
       const result = await contractFunction();
       
-      // If result is a transaction response, wait for it to be mined
-      if (result && typeof result === 'object' && 'wait' in result) {
-        try {
-          const txResponse = result as any;
-          const txHash = txResponse.hash;
-          
-          // Wait for transaction to be mined
-          const txReceipt = await txResponse.wait();
-          
-          // Show success notification with transaction link
-          if (transactionType) {
-            let message: string;
-            
-            // For mint transactions, try to get the actual sTFuel amount from the event
-            if (transactionType === 'mint') {
-              const addresses = getContractAddresses();
-              const stfuelAmount = await parseMintedEvent(txReceipt, addresses.stfuel);
-              if (stfuelAmount) {
-                message = getSuccessMessage(transactionType, stfuelAmount);
-              } else {
-                // Fallback to showing TFuel amount if we can't parse the event
-                message = getSuccessMessage(transactionType, undefined, transactionDetails?.amount);
-              }
-            } else {
-              message = getSuccessMessage(transactionType, transactionDetails?.amount);
-            }
-            
-            const explorerUrl = getExplorerUrl(txHash, currentChainId);
-            
-            toast.success(
-              (t) => React.createElement(
-                'div',
-                null,
-                React.createElement('div', null, message),
-                explorerUrl && React.createElement(
-                  'a',
-                  {
-                    href: explorerUrl,
-                    target: '_blank',
-                    rel: 'noopener noreferrer',
-                    className: 'text-sm underline mt-1 block',
-                    onClick: (e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      toast.dismiss(t.id);
-                    }
-                  },
-                  'View Transaction'
-                )
-              ),
-              {
-                duration: 5000,
-              }
-            );
-          }
-        } catch (waitError: any) {
-          // Transaction might have been reverted, but we still got a response
-          console.warn('Transaction wait failed (might be reverted):', waitError);
-          if (transactionType) {
-            toast.error(getErrorMessage(transactionType), {
-              duration: 5000,
-            });
-          }
-        }
-      }
+      await reportTransaction(result, transactionType, transactionDetails?.amount);
       
       return result;
     } catch (err: any) {
@@ -220,7 +245,7 @@ export const useContract = () => {
       
       // Show error notification
       if (transactionType) {
-        toast.error(getErrorMessage(transactionType), {
+        toast.error(getErrorMessage(transactionType, err), {
           duration: 5000,
         });
       } else {
@@ -237,7 +262,7 @@ export const useContract = () => {
       }
       setLoading(false);
     }
-  }, [currentChainId, getSuccessMessage, getErrorMessage, parseMintedEvent]);
+  }, [reportTransaction, getErrorMessage]);
 
   const showTransactionConfirmation = useCallback(async (
     transactionDetails: {
@@ -272,66 +297,7 @@ export const useContract = () => {
       // Execute the transaction
       const result = await pendingTransaction.executeFunction();
       
-      // If result is a transaction response, wait for it to be mined
-      if (result && typeof result === 'object' && 'wait' in result) {
-        try {
-          const txResponse = result as any;
-          const txHash = txResponse.hash;
-          
-          // Wait for transaction to be mined
-          const txReceipt = await txResponse.wait();
-          
-          // Show success notification with transaction link
-          let message: string;
-          
-          // For mint transactions, try to get the actual sTFuel amount from the event
-          if (pendingTransaction.type === 'mint') {
-            const addresses = getContractAddresses();
-            const stfuelAmount = await parseMintedEvent(txReceipt, addresses.stfuel);
-            if (stfuelAmount) {
-              message = getSuccessMessage(pendingTransaction.type, stfuelAmount);
-            } else {
-              // Fallback to showing TFuel amount if we can't parse the event
-              message = getSuccessMessage(pendingTransaction.type, undefined, pendingTransaction.amount);
-            }
-          } else {
-            message = getSuccessMessage(pendingTransaction.type, pendingTransaction.amount);
-          }
-          
-          const explorerUrl = getExplorerUrl(txHash, currentChainId);
-          
-          toast.success(
-            (t) => React.createElement(
-              'div',
-              null,
-              React.createElement('div', null, message),
-              explorerUrl && React.createElement(
-                'a',
-                {
-                  href: explorerUrl,
-                  target: '_blank',
-                  rel: 'noopener noreferrer',
-                  className: 'text-sm underline mt-1 block',
-                  onClick: (e: React.MouseEvent) => {
-                    e.stopPropagation();
-                    toast.dismiss(t.id);
-                  }
-                },
-                'View Transaction'
-              )
-            ),
-            {
-              duration: 5000,
-            }
-          );
-        } catch (waitError: any) {
-          // Transaction might have been reverted, but we still got a response
-          console.warn('Transaction wait failed (might be reverted):', waitError);
-          toast.error(getErrorMessage(pendingTransaction.type), {
-            duration: 5000,
-          });
-        }
-      }
+      await reportTransaction(result, pendingTransaction.type, pendingTransaction.amount);
       
       // Close the modal
       setShowConfirmation(false);
@@ -342,7 +308,7 @@ export const useContract = () => {
       setError(errorMessage);
       
       // Show error notification
-      toast.error(getErrorMessage(pendingTransaction.type), {
+      toast.error(getErrorMessage(pendingTransaction.type, error), {
         duration: 5000,
       });
       
@@ -352,7 +318,7 @@ export const useContract = () => {
       setTransactionExecuting(null);
       setLoading(false);
     }
-  }, [pendingTransaction, currentChainId, getSuccessMessage, getErrorMessage, parseMintedEvent]);
+  }, [pendingTransaction, reportTransaction, getErrorMessage]);
 
   const handleTransactionCancel = useCallback(() => {
     setShowConfirmation(false);

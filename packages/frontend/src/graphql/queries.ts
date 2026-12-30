@@ -202,39 +202,6 @@ export const GET_USERS = gql`
   }
 `;
 
-export const GET_SYNC_STATUS = gql`
-  query GetSyncStatus {
-    syncStatus {
-      lastBlockNumber
-      isScanning
-      currentBlockNumber
-    }
-  }
-`;
-
-export const GET_REDEMPTION_QUEUE_FOR_KEEPER = gql`
-  query GetRedemptionQueueForKeeper($first: Int, $after: String, $status: String) {
-    redemptionQueue(first: $first, after: $after, status: $status) {
-      edges {
-        node {
-          id
-          keepersTipFee
-          unlockBlockNumber
-          creditedBlock
-        }
-        cursor
-      }
-      pageInfo {
-        hasNextPage
-        hasPreviousPage
-        startCursor
-        endCursor
-      }
-      totalCount
-    }
-  }
-`;
-
 export const GET_EDGE_NODE_BY_ADDRESS = gql`
   query GetEdgeNodeByAddress($address: String!) {
     edgeNode(address: $address) {
