@@ -5,7 +5,7 @@ export default function PrivacyPolicyPage() {
     <div className="flex flex-col gap-8 max-w-4xl mx-auto">
       {/* Header */}
       <section className="text-center">
-        <h1 className="text-white text-4xl font-black leading-tight tracking-tighter md:text-5xl mb-4">
+        <h1 className="text-white text-3xl font-bold sm:text-4xl leading-tight tracking-tighter md:text-5xl mb-4">
           Privacy Policy
         </h1>
         <p className="text-text-secondary-dark text-base font-normal leading-normal md:text-lg text-gray-color">
@@ -15,9 +15,9 @@ export default function PrivacyPolicyPage() {
 
       {/* Content */}
       <section className="flex flex-col gap-6 text-gray-color">
-        <div className="rounded-xl border border-border-dark/50 bg-card-dark p-6 sm:p-8">
+        <div className="rounded-xl border border-border-dark/50 bg-card-dark p-4 sm:p-8">
           <div className="prose prose-invert max-w-none">
-            <h2 className="text-white text-2xl font-bold mb-4">1. Introduction</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl">1. Introduction</h2>
             <p className="mb-4 leading-relaxed">
               This Privacy Policy ("Policy") describes how the sTFuel Protocol ("Protocol", "we", "us", or "our") collects, 
               uses, and protects information when you interact with the Protocol's smart contracts, website, and services 
@@ -29,7 +29,7 @@ export default function PrivacyPolicyPage() {
               the General Data Protection Regulation (GDPR) where applicable.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">2. Information We Collect</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">2. Information We Collect</h2>
             <h3 className="text-white text-xl font-semibold mb-3 mt-6">2.1 Blockchain Data</h3>
             <p className="mb-4 leading-relaxed">
               The Protocol operates on public blockchain networks. All transactions, wallet addresses, and interactions 
@@ -69,7 +69,7 @@ export default function PrivacyPolicyPage() {
               All transactions are signed locally in your wallet and we never store or transmit private keys.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">3. How We Use Information</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">3. How We Use Information</h2>
             <p className="mb-4 leading-relaxed">
               We use the collected information for the following purposes:
             </p>
@@ -82,7 +82,7 @@ export default function PrivacyPolicyPage() {
               <li>To comply with legal obligations</li>
             </ul>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">4. Data Storage and Security</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">4. Data Storage and Security</h2>
             <p className="mb-4 leading-relaxed">
               Blockchain data is stored on decentralized networks and cannot be deleted or modified. Website usage 
               data may be stored on servers, which we take reasonable measures to secure. However, no method of 
@@ -93,7 +93,7 @@ export default function PrivacyPolicyPage() {
               cannot guarantee absolute security.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">5. Third-Party Services</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">5. Third-Party Services</h2>
             <p className="mb-4 leading-relaxed">
               The Protocol may integrate with third-party services, including:
             </p>
@@ -108,7 +108,7 @@ export default function PrivacyPolicyPage() {
               responsible for the privacy practices of third-party services.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">6. Your Rights Under Swiss Law</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">6. Your Rights Under Swiss Law</h2>
             <p className="mb-4 leading-relaxed">
               Under Swiss data protection law, you have the following rights:
             </p>
@@ -124,28 +124,28 @@ export default function PrivacyPolicyPage() {
               blockchain cannot be deleted, modified, or rectified. We can only assist with data that is stored off-chain.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">7. Data Retention</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">7. Data Retention</h2>
             <p className="mb-4 leading-relaxed">
               Blockchain data is permanently stored and cannot be deleted. Off-chain data will be retained only as 
               long as necessary to fulfill the purposes outlined in this Policy, comply with legal obligations, resolve 
               disputes, and enforce our agreements.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">8. Children's Privacy</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">8. Children's Privacy</h2>
             <p className="mb-4 leading-relaxed">
               The Services are not intended for individuals under the age of 18. We do not knowingly collect personal 
               information from children. If you become aware that a child has provided us with personal information, 
               please contact us immediately.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">9. Changes to This Privacy Policy</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">9. Changes to This Privacy Policy</h2>
             <p className="mb-4 leading-relaxed">
               We may update this Privacy Policy from time to time. We will notify you of any changes by posting the 
               new Privacy Policy on this page and updating the "Last updated" date. You are advised to review this 
               Privacy Policy periodically for any changes.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">10. Contact Information</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">10. Contact Information</h2>
             <p className="mb-4 leading-relaxed">
               If you have any questions about this Privacy Policy or wish to exercise your rights, please contact us:
             </p>
@@ -160,7 +160,7 @@ export default function PrivacyPolicyPage() {
               Commissioner (FDPIC) at <a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener noreferrer" className="text-tfuel-color hover:underline">www.edoeb.admin.ch</a>.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">11. Governing Law and Jurisdiction</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">11. Governing Law and Jurisdiction</h2>
             <p className="mb-4 leading-relaxed">
               This Privacy Policy is governed by and construed in accordance with Swiss law. Any disputes arising 
               from or in connection with this Policy shall be subject to the exclusive jurisdiction of the competent 

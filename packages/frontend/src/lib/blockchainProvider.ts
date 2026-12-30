@@ -41,13 +41,6 @@ export const getBlockchainData = async () => {
       nodeManagerContract.usedNodes(),
     ]);
 
-    console.log('Blockchain data fetched successfully:', {
-      totalSupply: totalSupply.toString(),
-      totalStakedTFuel: totalStakedTFuel.toString(),
-      netAssetsBackingShares: netAssetsBackingShares.toString(),
-      usedNodes: Number(usedNodes)
-    });
-
     return {
       totalSupply: totalSupply.toString(),
       totalStakedTFuel: totalStakedTFuel.toString(),
@@ -62,13 +55,8 @@ export const getBlockchainData = async () => {
       reason: error?.reason || 'Unknown reason'
     });
     
-    // Return zero values when contracts are not available
-    return {
-      totalSupply: '0',
-      totalStakedTFuel: '0',
-      netAssetsBackingShares: '0',
-      usedNodes: 0
-    };
+    // Let the caller keep its last values instead of showing zeros
+    throw error;
   }
 };
 

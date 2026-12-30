@@ -6,11 +6,16 @@ import { useContract } from '@/hooks/useContract';
 import { GET_USER, GET_REDEMPTION_QUEUE } from '@/graphql/queries';
 import { formatTFuel, formatTFuelBigInt, formatAddress, formatDate, formatNumber } from '@/lib/formatters';
 import { parseTFuel } from '@/lib/formatters';
+import { useOpenWalletModal } from '@/contexts/WalletModalContext';
+import AmountInput from '@/components/AmountInput';
+import DataTable from '@/components/DataTable';
+import StatsCard from '@/components/StatsCard';
 import TransactionConfirmationModal from '@/components/TransactionConfirmationModal';
 import {ethers} from 'ethers';
 
 export default function Wallet() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const openWalletModal = useOpenWalletModal();
   const { 
     getBalance, 
     getOwnedNFTs, 
@@ -136,7 +141,7 @@ export default function Wallet() {
           setKeeperTipBps(Number(tipBps));
         }
         if (tipMax) {
-          setKeeperTipMax(tipMax.toString());
+          setKeeperTipMax(ethers.formatEther(tipMax)); // TFuel, like the fee it caps
         }
       } catch (error) {
         console.error('Error loading user data:', error);
@@ -195,31 +200,31 @@ export default function Wallet() {
       }
     };
 
-    loadBlockchainBalance();
-  }, [user?.address, getBalance]);
+    // Runs again once a redemption finishes, so the new balance shows
+    if (!redeemLoading) loadBlockchainBalance();
+  }, [user?.address, getBalance, redeemLoading]);
 
   // Load max direct redeem amount
   useEffect(() => {
-    fetchMaxDirectRedeemAmount();
-  }, [canDirectRedeem]);
+    if (!redeemLoading) fetchMaxDirectRedeemAmount();
+  }, [canDirectRedeem, redeemLoading]);
 
 
-  // Redirect if not connected
+  // A returning user's session takes a moment to restore
+  if (!user?.isConnected && authLoading) {
+    return <p className="py-20 text-center text-text-secondary-dark">Loading wallet...</p>;
+  }
+
   if (!user?.isConnected) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-8 max-w-md">
-          <h1 className="text-2xl font-bold text-white mb-4">Wallet Required</h1>
-          <p className="text-text-secondary-dark mb-6">
-            Please connect your wallet to view your sTFuel dashboard.
-          </p>
-          <button 
-            onClick={() => window.location.href = '/'}
-            className="w-full bg-tfuel text-white py-2 px-4 rounded-lg font-medium hover:bg-tfuel/80 transition-colors"
-          >
-            Go to Home
-          </button>
-        </div>
+      <div className="mx-auto mt-6 max-w-md rounded-xl border border-border-dark/50 bg-card-dark p-6 text-center md:mt-16 md:p-8">
+        <h1 className="mb-3 text-2xl font-bold text-white">Connect your wallet</h1>
+        <p className="mb-6 text-text-secondary-dark">
+          See your sTFuel balance, redeem sTFuel, claim TFuel and manage your referral link.
+        </p>
+        <button type="button" onClick={openWalletModal} className="btn btn-tfuel w-full">
+          Connect Wallet
+        </button>
       </div>
     );
   }
@@ -249,18 +254,23 @@ export default function Wallet() {
     }
   };
 
-  const validateRedeemAmount = (amount: string) => {
+  // Amounts are compared in wei, because the formatted balances are rounded
+  const validateRedeemAmount = (amount: string, direct = false) => {
     if (!amount || parseFloat(amount) <= 0) {
       return { isValid: true, error: '' };
     }
 
-    const amountFloat = parseFloat(amount);
-    const balanceFloat = parseFloat(formatTFuelBigInt(blockchainBalance));
-
-    if (amountFloat > balanceFloat) {
-      return { 
-        isValid: false, 
-        error: `Insufficient balance. You have ${formatTFuelBigInt(blockchainBalance)} sTFuel` 
+    const amountWei = parseTFuel(amount);
+    if (amountWei > BigInt(blockchainBalance)) {
+      return {
+        isValid: false,
+        error: `Insufficient balance. You have ${formatTFuelBigInt(blockchainBalance)} sTFuel`
+      };
+    }
+    if (direct && amountWei > BigInt(maxDirectRedeemAmount)) {
+      return {
+        isValid: false,
+        error: `Only ${formatTFuelBigInt(maxDirectRedeemAmount)} sTFuel can be directly redeemed right now`
       };
     }
 
@@ -294,12 +304,13 @@ export default function Wallet() {
   };
 
   const handleMaxNormalRedeem = () => {
-    setNormalRedeemAmount(formatTFuelBigInt(blockchainBalance));
+    setNormalRedeemAmount(ethers.formatEther(blockchainBalance));
   };
 
   const handleMaxDirectRedeem = () => {
-    const maxAmount = formatTFuelBigInt(maxDirectRedeemAmount);
-    setDirectRedeemAmount(maxAmount);
+    const balance = BigInt(blockchainBalance);
+    const limit = BigInt(maxDirectRedeemAmount);
+    setDirectRedeemAmount(ethers.formatEther(balance < limit ? balance : limit));
   };
 
   const handleNormalRedeem = async () => {
@@ -332,7 +343,7 @@ export default function Wallet() {
       return;
     }
 
-    const validation = validateRedeemAmount(directRedeemAmount);
+    const validation = validateRedeemAmount(directRedeemAmount, true);
     if (!validation.isValid) {
       setRedeemError(validation.error);
       return;
@@ -376,8 +387,7 @@ export default function Wallet() {
       const maxTip = parseFloat(keeperTipMax);
       if (fee > maxTip) fee = maxTip;
     }
-    const stfuelFee = fee / pps;
-    console.log('stfuelFee', stfuelFee);
+    const stfuelFee = pps > 0 ? fee / pps : 0;
     return stfuelFee.toString();
   };
 
@@ -397,202 +407,73 @@ export default function Wallet() {
     return netAmount.toString();
   };
 
-  // Show loading state while user data is being fetched
-  if (userLoading && !userInfo) {
-    return (
-      <div className="space-y-8">
-        <h1 className="text-3xl font-bold text-white">My Wallet</h1>
-        <div className="flex items-center justify-center py-12">
-          <div className="flex items-center gap-2 text-text-secondary-dark">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-tfuel-color"></div>
-            Loading wallet data...
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const userAmount = (wei?: string) => (userInfo ? formatNumber(parseFloat(formatTFuelBigInt(wei || '0'))) : '–');
+  const statsLoading = userLoading && !userInfo;
+  const hasCredits = Boolean(userInfo) && BigInt(userInfo.creditsAvailable || '0') > BigInt(0);
+  const directUnavailable = BigInt(maxDirectRedeemAmount) === BigInt(0);
+  const normalValidation = validateRedeemAmount(normalRedeemAmount);
+  const directValidation = validateRedeemAmount(directRedeemAmount, true);
+  const balanceHint = balanceLoading ? undefined : `Balance: ${formatNumber(parseFloat(formatTFuelBigInt(blockchainBalance)))}`;
+
+  const handleClaim = async () => {
+    setRedeemError(null);
+    try {
+      await claimTFuel();
+    } catch (error: any) {
+      setRedeemError(error.message || 'Failed to claim credits');
+    }
+  };
+
+  const copyReferralLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}?referralID=${selectedNFT}`);
+      setCopyFeedback('Copied!');
+    } catch {
+      setCopyFeedback('Failed to copy');
+    }
+    setTimeout(() => setCopyFeedback(''), 2000);
+  };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-white">My Wallet</h1>
-        {user?.address && (
-          <p className="text-text-secondary-dark mt-2 font-mono text-sm">
-            {formatAddress(user.address)}
-          </p>
-        )}
-      </div>
+    <div className="space-y-8 md:space-y-10">
+      <h1 className="text-2xl font-bold text-white md:text-3xl">My Wallet</h1>
+
+      {/* Claimable credits come first, because they are waiting for the user */}
+      {hasCredits && (
+        <section className="flex flex-col gap-4 rounded-xl border border-tfuel/60 bg-card-dark p-4 sm:flex-row sm:items-center sm:justify-between md:p-6">
+          <div>
+            <h2 className="text-lg font-bold text-white">{userAmount(userInfo.creditsAvailable)} TFuel ready to claim</h2>
+            <p className="text-sm text-text-secondary-dark">Your redemption is complete. Claim it to move the TFuel to your wallet.</p>
+          </div>
+          <button type="button" onClick={handleClaim} disabled={claimLoading || contractLoading} className="btn btn-tfuel shrink-0">
+            {claimLoading ? 'Claiming...' : 'Claim TFuel'}
+          </button>
+        </section>
+      )}
 
       {/* User Stats Overview */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">sTFuel Balance</h3>
-          <div className="text-3xl font-bold text-tfuel-color">
-            {balanceLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-tfuel-color"></div>
-                Loading...
-              </div>
-            ) : (
-              formatNumber(parseFloat(formatTFuelBigInt(blockchainBalance)))
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Current sTFuel holdings (from blockchain)
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Total Deposited</h3>
-          <div className="text-3xl font-bold text-white">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalDeposited)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Lifetime TFuel deposits
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Total Withdrawn</h3>
-          <div className="text-3xl font-bold text-white">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalWithdrawn)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Lifetime TFuel withdrawals
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Total Minted</h3>
-          <div className="text-3xl font-bold text-theta">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-theta"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalMinted)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Total sTFuel minted
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Total Burned</h3>
-          <div className="text-3xl font-bold text-red-400">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-red-400"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalBurned)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Total sTFuel burned
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Keeper Fees Earned</h3>
-          <div className="text-3xl font-bold text-secondary">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-secondary"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalKeeperFeesEarned)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Fees earned as keeper in TFuel
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Referral Fees Earned</h3>
-          <div className="text-3xl font-bold text-theta">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-theta"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.totalReferralFeesEarned)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Fees earned from referrals in sTFuel
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Total Fees Paid</h3>
-          <div className="text-3xl font-bold text-yellow-400">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-yellow-400"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt((BigInt(userInfo.totalEnteringFeesPaid || '0') + BigInt(userInfo.totalExitFeesPaid || '0')).toString())))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Entering + Exit fees paid in TFuel
-          </p>
-        </div>
-        
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Credits Available</h3>
-          <div className="text-3xl font-bold text-white">
-            {userLoading ? (
-              <div className="flex items-center gap-2">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
-                Loading...
-              </div>
-            ) : userInfo ? (
-              formatNumber(parseFloat(formatTFuelBigInt(userInfo.creditsAvailable)))
-            ) : (
-              '0'
-            )}
-          </div>
-          <p className="text-sm text-text-secondary-dark mt-2">
-            Available credit balance in sTFuel
-          </p>
-        </div>
+      <section className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-5">
+        <StatsCard
+          className="col-span-2"
+          label="sTFuel Balance"
+          loading={balanceLoading}
+          value={formatNumber(parseFloat(formatTFuelBigInt(blockchainBalance)))}
+          subtitle={pps > 0 ? `Worth ${formatNumber(parseFloat(ethers.formatEther(blockchainBalance)) * pps)} TFuel` : undefined}
+          color="tfuel"
+        />
+        <StatsCard label="Deposited" loading={statsLoading} value={userAmount(userInfo?.totalDeposited)} subtitle="TFuel, lifetime" />
+        <StatsCard label="Withdrawn" loading={statsLoading} value={userAmount(userInfo?.totalWithdrawn)} subtitle="TFuel, lifetime" />
+        <StatsCard label="Minted" loading={statsLoading} value={userAmount(userInfo?.totalMinted)} subtitle="sTFuel, lifetime" />
+        <StatsCard label="Burned" loading={statsLoading} value={userAmount(userInfo?.totalBurned)} subtitle="sTFuel, lifetime" />
+        <StatsCard label="Keeper Fees" loading={statsLoading} value={userAmount(userInfo?.totalKeeperFeesEarned)} subtitle="TFuel earned" color="secondary" />
+        <StatsCard label="Referral Fees" loading={statsLoading} value={userAmount(userInfo?.totalReferralFeesEarned)} subtitle="sTFuel earned" color="theta" />
+        <StatsCard
+          label="Fees Paid"
+          loading={statsLoading}
+          value={userAmount(userInfo && (BigInt(userInfo.totalEnteringFeesPaid || '0') + BigInt(userInfo.totalExitFeesPaid || '0')).toString())}
+          subtitle="TFuel, lifetime"
+        />
+        <StatsCard label="Credits" loading={statsLoading} value={userAmount(userInfo?.creditsAvailable)} subtitle="TFuel to claim" />
       </section>
 
       {/* Error Handling */}
@@ -614,107 +495,148 @@ export default function Wallet() {
         </section>
       )}
 
-      {/* Redemption Queue */}
+      {/* Redeem Section */}
       <section>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <h2 className="text-2xl font-bold text-white">Redemption Queue</h2>
-          {userInfo && BigInt(userInfo.creditsAvailable || '0') > 0 && (
-            <button
-              onClick={async () => {
-                setRedeemError(null);
-                try {
-                  await claimTFuel();
-                  // Optionally refresh user data after claiming
-                } catch (error: any) {
-                  setRedeemError(error.message || 'Failed to claim credits');
-                }
-              }}
-              disabled={claimLoading || contractLoading}
-              className="bg-theta text-white py-2 px-4 rounded-lg font-medium button-tfuel-color-outline transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap hover:cursor-pointer"
-            >
-              {claimLoading ? 'Claiming...' : `Claim Credits (${formatNumber(parseFloat(formatTFuelBigInt(userInfo.creditsAvailable)))} TFuel)`}
-            </button>
-          )}
-        </div>
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl overflow-hidden">
-          {redemptionLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="flex items-center gap-2 text-text-secondary-dark">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-tfuel-color"></div>
-                Loading redemption queue...
-              </div>
-            </div>
-          ) : redemptionQueue.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-text-secondary-dark text-lg mb-2">No redemption requests</p>
-              <p className="text-text-secondary-dark text-sm">
-                You don't have any pending or completed redemption requests.
+        <h2 className="text-xl font-bold text-white md:text-2xl">Redeem sTFuel</h2>
+        <p className="mb-4 mt-1 text-sm text-text-secondary-dark">
+          {pps > 0 && <>1 sTFuel is currently worth {pps.toFixed(6)} TFuel. </>}
+          The contract sends TFuel as an internal transfer, so it may not show in your wallet&apos;s transaction list. Check your TFuel balance instead.
+        </p>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
+          {/* Normal Redeem */}
+          <div className="flex flex-col gap-4 rounded-xl border border-border-dark/50 bg-card-dark p-4 md:p-6">
+            <div>
+              <h3 className="text-lg font-semibold text-white">Normal Redeem</h3>
+              <p className="mt-1 text-sm text-text-secondary-dark">
+                Lowest fee ({keeperTipBps / 100}%). Burn sTFuel and wait 28,800 blocks (~60 hours) for your TFuel.
               </p>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-background-dark">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      sTFuel Burned
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      TFuel Expected
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Request Time
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Unlock Block
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-dark/50">
-                  {redemptionQueue.map((item: any) => (
-                    <tr key={item.id} className="hover:bg-background-dark/50">
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-white">
-                        { formatNumber(parseFloat(formatTFuelBigInt(item.stfuelAmountBurned))) }
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-white">
-                        { formatNumber(parseFloat(formatTFuelBigInt(item.tfuelAmountExpected))) }
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary-dark">
-                        {formatDate(item.requestTimestamp)}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary-dark">
-                        {item.unlockBlockNumber}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                          item.status === 'credited' 
-                            ? 'bg-green-500/20 text-green-400'
-                            : item.status === 'pending'
-                            ? 'bg-yellow-500/20 text-yellow-400'
-                            : 'bg-gray-500/20 text-gray-400'
-                        }`}>
-                          {item.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <AmountInput
+              id="normal-redeem-amount"
+              label="sTFuel amount"
+              hint={balanceHint}
+              value={normalRedeemAmount}
+              onChange={setNormalRedeemAmount}
+              onMax={handleMaxNormalRedeem}
+              maxDisabled={balanceLoading}
+              error={normalValidation.error}
+            />
+            {parseFloat(normalRedeemAmount) > 0 && (
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-text-secondary-dark">Fee ({keeperTipBps / 100}%)</dt>
+                  <dd className="text-white">{formatTFuel(calculateNormalRedeemFee(normalRedeemAmount))} sTFuel</dd>
+                </div>
+                <div className="flex justify-between gap-4 font-semibold">
+                  <dt className="text-text-secondary-dark">You will receive</dt>
+                  <dd className="text-white">{formatTFuel(calculateNormalRedeemOutput(normalRedeemAmount))} TFuel</dd>
+                </div>
+              </dl>
+            )}
+            <button
+              type="button"
+              onClick={handleNormalRedeem}
+              disabled={redeemLoading || !(parseFloat(normalRedeemAmount) > 0) || !normalValidation.isValid}
+              className="btn btn-tfuel mt-auto w-full"
+            >
+              {isTransactionExecuting('burn') ? 'Redeeming...' : 'Redeem sTFuel'}
+            </button>
+          </div>
+
+          {/* Direct Redeem */}
+          <div className="flex flex-col gap-4 rounded-xl border border-border-dark/50 bg-card-dark p-4 md:p-6">
+            <div>
+              <h3 className="text-lg font-semibold text-white">Direct Redeem</h3>
+              <p className="mt-1 text-sm text-text-secondary-dark">
+                Get TFuel immediately with a higher fee ({directRedeemFee / 100}%). Currently {formatNumber(parseFloat(formatTFuelBigInt(maxDirectRedeemAmount)))} sTFuel can be directly redeemed.
+              </p>
             </div>
-          )}
+            {directUnavailable ? (
+              <p className="rounded-lg border border-yellow-500/20 bg-yellow-500/10 p-3 text-sm text-yellow-400">
+                Direct redeem is not available right now. Use normal redeem, or try again later.
+              </p>
+            ) : (
+              <AmountInput
+                id="direct-redeem-amount"
+                label="sTFuel amount"
+                hint={balanceHint}
+                value={directRedeemAmount}
+                onChange={setDirectRedeemAmount}
+                onMax={handleMaxDirectRedeem}
+                maxDisabled={balanceLoading}
+                error={directValidation.error}
+              />
+            )}
+            {parseFloat(directRedeemAmount) > 0 && (
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-text-secondary-dark">Fee ({directRedeemFee / 100}%)</dt>
+                  <dd className="text-white">{formatTFuel(calculateDirectRedeemFee(directRedeemAmount))} sTFuel</dd>
+                </div>
+                <div className="flex justify-between gap-4 font-semibold">
+                  <dt className="text-text-secondary-dark">You will receive</dt>
+                  <dd className="text-white">{formatTFuel(calculateDirectRedeemOutput(directRedeemAmount))} TFuel</dd>
+                </div>
+              </dl>
+            )}
+            <button
+              type="button"
+              onClick={handleDirectRedeem}
+              disabled={redeemLoading || directUnavailable || !(parseFloat(directRedeemAmount) > 0) || !directValidation.isValid}
+              className="btn btn-theta mt-auto w-full"
+            >
+              {isTransactionExecuting('burnAndRedeemDirect') ? 'Redeeming...' : 'Direct Redeem'}
+            </button>
+          </div>
+        </div>
+
+        {redeemError && (
+          <div role="alert" className="mt-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
+            {redeemError}
+          </div>
+        )}
+      </section>
+
+      {/* Redemption Queue */}
+      <section>
+        <h2 className="mb-4 text-xl font-bold text-white md:text-2xl">Redemption Queue</h2>
+        <div className="overflow-hidden rounded-xl border border-border-dark/50 bg-card-dark">
+          <DataTable
+            rows={redemptionQueue}
+            rowKey={(item: any) => item.id}
+            loading={redemptionLoading}
+            empty="You have no redemption requests."
+            columns={[
+              { header: 'sTFuel Burned', cell: (item) => formatNumber(parseFloat(formatTFuelBigInt(item.stfuelAmountBurned))) },
+              { header: 'TFuel Expected', cell: (item) => formatNumber(parseFloat(formatTFuelBigInt(item.tfuelAmountExpected))) },
+              { header: 'Request Time', cell: (item) => formatDate(item.requestTimestamp) },
+              { header: 'Unlock Block', cell: (item) => item.unlockBlockNumber },
+              {
+                header: 'Status',
+                cell: (item) => (
+                  <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${
+                    item.status === 'credited'
+                      ? 'bg-green-500/20 text-green-400'
+                      : item.status === 'pending'
+                        ? 'bg-yellow-500/20 text-yellow-400'
+                        : 'bg-gray-500/20 text-gray-400'
+                  }`}>
+                    {item.status}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
       </section>
 
       {/* Referral Management */}
       <section>
-        <h2 className="text-2xl font-bold text-white mb-2">Referral Management</h2>
+        <h2 className="mb-1 text-xl font-bold text-white md:text-2xl">Referral Management</h2>
         <span className="text-text-secondary-dark text-sm">
           Owning an NFT enables you to create your own referral link, and earning <span className="text-secondary-color font-semibold">20% of the fee</span> paid by the minter! <span className="text-theta-color font-semibold">Spread the word and earn!</span>
         </span>
-        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6 mt-4">
+        <div className="bg-card-dark border border-border-dark/50 rounded-xl p-4 md:p-6 mt-4">
           {ownedNFTs.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-text-secondary-dark mb-4">You don't own any referral NFTs.</p>
@@ -722,7 +644,7 @@ export default function Wallet() {
                 href="https://opentheta.io"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center px-4 py-2 bg-theta text-white rounded-lg font-medium hover:bg-theta/80 transition-colors"
+                className="btn btn-theta"
               >
                 Get Your Referral NFT
               </a>
@@ -730,13 +652,14 @@ export default function Wallet() {
           ) : (
             <form onSubmit={handleSetReferral} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-text-secondary-dark mb-2">
+                <label htmlFor="referral-nft" className="block text-sm font-medium text-text-secondary-dark mb-2">
                   Select Referral NFT
                 </label>
                 <select
+                  id="referral-nft"
                   value={selectedNFT}
                   onChange={(e) => setSelectedNFT(e.target.value)}
-                  className="w-full px-3 py-2 bg-background-dark border border-border-dark rounded-lg text-white focus:border-tfuel focus:outline-none"
+                  className="field"
                   required
                 >
                   <option value="">Choose an NFT</option>
@@ -767,43 +690,16 @@ export default function Wallet() {
                         </span>
                         <span className="text-xs text-green-400">✓ Set</span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-text-secondary-dark">Referral Link:</span>
-                        <span 
-                          onClick={async (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            try {
-                              await navigator.clipboard.writeText(`${window.location.origin}?referralID=${selectedNFT}`);
-                              setCopyFeedback('Copied!');
-                              setTimeout(() => setCopyFeedback(''), 2000);
-                            } catch (err) {
-                              setCopyFeedback('Failed to copy');
-                              setTimeout(() => setCopyFeedback(''), 2000);
-                            }
-                          }}
-                          className="font-mono text-xs text-tfuel-color bg-background-dark px-2 py-1 rounded flex-1 truncate cursor-pointer hover:bg-background-dark/80 transition-colors hover:cursor-pointer"
-                          title="Click to copy"
-                        >
-                          {window.location.origin}?referralID={selectedNFT}
-                        </span>
-                        <button
-                          onClick={async (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            try {
-                              await navigator.clipboard.writeText(`${window.location.origin}?referralID=${selectedNFT}`);
-                              setCopyFeedback('Copied!');
-                              setTimeout(() => setCopyFeedback(''), 2000);
-                            } catch (err) {
-                              setCopyFeedback('Failed to copy');
-                              setTimeout(() => setCopyFeedback(''), 2000);
-                            }
-                          }}
-                          className="text-xs text-tfuel px-2 py-1 rounded hover:text-theta-color transition-colors hover:cursor-pointer"
-                        >
-                          {copyFeedback || 'Copy'}
-                        </button>
+                      <div>
+                        <span className="text-xs text-text-secondary-dark">Referral link</span>
+                        <div className="mt-1 flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate rounded-lg bg-background-dark px-3 py-3 font-mono text-xs text-tfuel">
+                            {window.location.origin}?referralID={selectedNFT}
+                          </span>
+                          <button type="button" onClick={copyReferralLink} className="btn btn-quiet shrink-0 px-4 text-sm">
+                            {copyFeedback || 'Copy'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -815,15 +711,19 @@ export default function Wallet() {
               )}
 
               <div>
-                <label className="block text-sm font-medium text-text-secondary-dark mb-2">
+                <label htmlFor="referral-address" className="block text-sm font-medium text-text-secondary-dark mb-2">
                   Referral Address
                 </label>
                 <input
+                  id="referral-address"
                   type="text"
                   value={referralAddress}
                   onChange={(e) => setReferralAddress(e.target.value)}
                   placeholder="0x..."
-                  className="w-full px-3 py-2 bg-background-dark border border-border-dark rounded-lg text-white placeholder-text-secondary-dark focus:border-tfuel focus:outline-none"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  className="field font-mono"
                   required
                 />
               </div>
@@ -838,167 +738,13 @@ export default function Wallet() {
               <button
                 type="submit"
                 disabled={referralLoading || !selectedNFT || !referralAddress}
-                className="w-full bg-tfuel text-white py-2 px-4 rounded-lg font-medium button-tfuel-color-outline transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:cursor-pointer"
+                className="btn btn-tfuel w-full"
               >
                 {referralLoading ? 'Setting...' : 'Set Referral Address'}
               </button>
             </form>
           )}
         </div>
-      </section>
-
-      {/* Redeem Section */}
-      <section>
-        <h2 className="text-2xl font-bold text-white mb-6">Redeem sTFuel</h2>
-        <span className="text-text-secondary-dark text-sm">
-          The current Price Per Share (sTFuel/TFuel) is {pps.toFixed(6)} TFuel.
-        </span>
-        <span className="text-text-secondary-dark text-sm">
-          Important: Keep in mind that the TFuel send by the contract to your wallet does not show in the 
-        </span>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Normal Redeem */}
-          <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-            <h3 className="text-lg font-semibold text-white mb-4">Normal Redeem</h3>
-            <p className="text-text-secondary-dark text-sm mb-4">
-              Burn sTFuel and wait 28,800 blocks (~60 hours) for TFuel redemption.
-            </p>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-text-secondary-dark mb-2">
-                  sTFuel Amount
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    value={normalRedeemAmount}
-                    onChange={(e) => setNormalRedeemAmount(e.target.value)}
-                    placeholder="0.0"
-                    step="0.000001"
-                    min="0"
-                    className={`flex-1 px-3 py-2 bg-background-dark border rounded-lg text-white placeholder-text-secondary-dark focus:outline-none ${
-                      (() => {
-                        const validation = validateRedeemAmount(normalRedeemAmount);
-                        return !validation.isValid ? 'border-red-500 focus:border-red-500' : 'border-border-dark focus:border-tfuel';
-                      })()
-                    }`}
-                  />
-                  <button
-                    onClick={handleMaxNormalRedeem}
-                    className="px-3 py-2 bg-tfuel/20 text-tfuel text-sm font-medium rounded-lg hover:bg-tfuel/30 transition-colors hover:curser-pointer"
-                  >
-                    Max
-                  </button>
-                </div>
-                {(() => {
-                  const validation = validateRedeemAmount(normalRedeemAmount);
-                  return !validation.isValid && (
-                    <p className="text-red-400 text-sm mt-1">{validation.error}</p>
-                  );
-                })()}
-              </div>
-              
-              {normalRedeemAmount && parseFloat(normalRedeemAmount) > 0 && (
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-text-secondary-dark">Fee ({keeperTipBps / 100}%)</span>
-                    <span className="text-white">{formatNumber(calculateNormalRedeemFee(normalRedeemAmount))} sTFuel</span>
-                  </div>
-                  <div className="flex justify-between font-semibold">
-                    <span className="text-text-secondary-dark">You will receive</span>
-                    <span className="text-white">{formatTFuel(calculateNormalRedeemOutput(normalRedeemAmount))} TFuel</span>
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={handleNormalRedeem}
-                disabled={redeemLoading || !normalRedeemAmount || !validateRedeemAmount(normalRedeemAmount).isValid}
-                className="w-full bg-tfuel text-white py-2 px-4 rounded-lg font-medium button-tfuel-color-outline transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:cursor-pointer"
-              >
-                {redeemLoading ? 'Redeeming...' : 'Redeem sTFuel'}
-              </button>
-            </div>
-          </div>
-
-          {/* Direct Redeem */}
-          <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
-            <h3 className="text-lg font-semibold text-white mb-4">Direct Redeem</h3>
-            <p className="text-text-secondary-dark text-sm mb-4">
-              Get TFuel immediately with a higher fee ({directRedeemFee / 100}%). Currently {formatNumber(parseFloat(formatTFuelBigInt(maxDirectRedeemAmount)))} sTFuel can be directly redeemed.
-            </p>
-            {parseFloat(maxDirectRedeemAmount) === 0 && (
-              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-lg p-3 mb-4">
-                <p className="text-yellow-400 text-sm">
-                  Direct redeem is currently not available. No sTFuel can be directly redeemed at this time.
-                </p>
-              </div>
-            )}
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-text-secondary-dark mb-2">
-                  sTFuel Amount
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    value={directRedeemAmount}
-                    onChange={(e) => setDirectRedeemAmount(e.target.value)}
-                    placeholder="0.0"
-                    step="0.000001"
-                    min="0"
-                    className={`flex-1 px-3 py-2 bg-background-dark border rounded-lg text-white placeholder-text-secondary-dark focus:outline-none ${
-                      (() => {
-                        const validation = validateRedeemAmount(directRedeemAmount);
-                        return !validation.isValid ? 'border-red-500 focus:border-red-500' : 'border-border-dark focus:border-tfuel';
-                      })()
-                    }`}
-                  />
-                  <button
-                    onClick={handleMaxDirectRedeem}
-                    disabled={parseFloat(maxDirectRedeemAmount) === 0}
-                    className="px-3 py-2 bg-theta/20 text-theta text-sm font-medium rounded-lg hover:bg-theta/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:cursor-pointer"
-                  >
-                    Max
-                  </button>
-                </div>
-                {(() => {
-                  const validation = validateRedeemAmount(directRedeemAmount);
-                  return !validation.isValid && (
-                    <p className="text-red-400 text-sm mt-1">{validation.error}</p>
-                  );
-                })()}
-              </div>
-              
-              {directRedeemAmount && parseFloat(directRedeemAmount) > 0 && (
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-text-secondary-dark">Fee ({directRedeemFee / 100}%)</span>
-                    <span className="text-white">{calculateDirectRedeemFee(directRedeemAmount)} sTFuel</span>
-                  </div>
-                  <div className="flex justify-between font-semibold">
-                    <span className="text-text-secondary-dark">You will receive</span>
-                    <span className="text-white">{formatTFuel(calculateDirectRedeemOutput(directRedeemAmount), 18)} TFuel</span>
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={handleDirectRedeem}
-                disabled={redeemLoading || !directRedeemAmount || !validateRedeemAmount(directRedeemAmount).isValid || parseFloat(maxDirectRedeemAmount) === 0}
-                className="w-full bg-theta text-white py-2 px-4 rounded-lg font-medium button-theta-color-outline transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:cursor-pointer"
-              >
-                {redeemLoading ? 'Redeeming...' : 'Direct Redeem'}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {redeemError && (
-          <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm">
-            {redeemError}
-          </div>
-        )}
       </section>
 
       {/* Transaction Confirmation Modal */}

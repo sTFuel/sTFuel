@@ -102,7 +102,7 @@ export const ServerList = forwardRef<ServerListRef, { onRefresh?: () => void }>(
             key={server.id}
             className="bg-gray-800 rounded-lg p-6 border border-gray-700"
           >
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="flex items-center gap-3">
                 <h3 className="text-xl font-semibold">{server.ipAddress}</h3>
                 <span

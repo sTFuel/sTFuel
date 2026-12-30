@@ -125,17 +125,15 @@ export default function WhitePaperPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-12">
+    <div className="flex flex-col gap-10 md:gap-12">
       {/* Hero Section */}
       <section className="text-center">
         <div className="flex flex-col items-center gap-6">
-          <h1 className="text-white text-4xl font-black leading-tight tracking-tighter md:text-5xl">
+          <h1 className="text-white text-3xl font-bold sm:text-4xl leading-tight tracking-tighter md:text-5xl">
             <span className="text-tfuel-color">s</span>
             <span className="text-tfuel-color">
               {animatedWord}
-              <span className={`inline-block w-0.5 h-8 bg-tfuel ml-1 ${showCursor ? 'opacity-100' : 'opacity-0'}`}>
-                |
-              </span>
+              <span className={`inline-block w-0.5 h-8 align-middle bg-tfuel ml-1 ${showCursor ? 'opacity-100' : 'opacity-0'}`} />
               <span className="text-white"> TFuel White Paper</span>
             </span>
           </h1>
@@ -156,7 +154,7 @@ export default function WhitePaperPage() {
       {/* Explainer Video Section */}
       <section className="text-center">
         <div className="flex flex-col items-center gap-6">
-          <h2 className="text-white text-3xl font-bold">
+          <h2 className="text-white text-2xl font-bold md:text-3xl">
             How sTFuel Works
           </h2>
           <div className="w-full max-w-4xl">
@@ -177,14 +175,14 @@ export default function WhitePaperPage() {
       {/* Key Facts Section */}
       <section>
         <div className="flex flex-col gap-8">
-          <h2 className="text-white text-3xl font-bold text-center">
+          <h2 className="text-white text-2xl font-bold text-center md:text-3xl">
             Key Facts:
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
             {keyFacts.map((fact, index) => (
               <div
                 key={fact.number}
-                className={`rounded-xl border border-border-dark/50 bg-card-dark p-6 hover:shadow-[0_0_20px_rgba(236,136,53,0.3)] transition-all duration-300 ${
+                className={`rounded-xl border border-border-dark/50 bg-card-dark p-4 md:p-6 hover:shadow-[0_0_20px_rgba(236,136,53,0.3)] transition-all duration-300 ${
                   index === 8 ? 'md:col-span-2' : ''
                 }`}
               >

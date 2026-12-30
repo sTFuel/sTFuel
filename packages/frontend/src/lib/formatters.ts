@@ -5,7 +5,6 @@ import { ethers } from 'ethers';
  * Always treats input as a BigInt value that needs to be converted using formatUnits.
  */
 export const formatTFuelBigInt = (amount: string | bigint, decimals: number = 18): string => {
-  console.log('amount (BigInt)', amount);
   try {
     let num: number;
     
@@ -25,10 +24,9 @@ export const formatTFuelBigInt = (amount: string | bigint, decimals: number = 18
     if (num < 1) return num.toFixed(4);
     if (num < 100) return num.toFixed(2);
     if (num < 1000) return num.toFixed(1);
-    if (num < 1000000) return num.toFixed(1);
-    if (num >= 10000000) return num.toFixed(0);
-    
-    return num.toString();
+    if (num < 10000000) return num.toFixed(1);
+
+    return num.toFixed(0);
   } catch (error) {
     console.error('Error formatting TFuel (BigInt):', error);
     return '0';
@@ -40,7 +38,6 @@ export const formatTFuelBigInt = (amount: string | bigint, decimals: number = 18
  * Does NOT treat strings as BigInt values - only handles decimal numbers.
  */
 export const formatTFuel = (amount: string | number, decimals: number = 18): string => {
-  console.log('amount', amount);
   try {
     let num: number;
     
@@ -64,10 +61,9 @@ export const formatTFuel = (amount: string | number, decimals: number = 18): str
     if (num < 1) return num.toFixed(4);
     if (num < 100) return num.toFixed(2);
     if (num < 1000) return num.toFixed(1);
-    if (num < 1000000) return num.toFixed(1);
-    if (num >= 10000000) return num.toFixed(0);
-    
-    return num.toString();
+    if (num < 10000000) return num.toFixed(1);
+
+    return num.toFixed(0);
   } catch (error) {
     console.error('Error formatting TFuel:', error);
     return '0';
@@ -199,4 +195,10 @@ export const calculateNetStaked = (totalStaked: string | bigint, totalUnstaked: 
     console.error('Error calculating net staked:', error);
     return '0';
   }
+};
+
+/** Turns typed text into a plain decimal amount: accepts a comma, drops other characters. */
+export const sanitizeAmount = (value: string): string => {
+  const [whole, ...rest] = value.replace(/,/g, '.').replace(/[^\d.]/g, '').split('.');
+  return rest.length ? `${whole || '0'}.${rest.join('').slice(0, 18)}` : whole;
 };

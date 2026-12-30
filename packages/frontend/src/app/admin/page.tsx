@@ -22,7 +22,7 @@ export default function AdminDashboard() {
     <ProtectedRoute>
       <div className="space-y-8">
         <div className="flex items-center justify-between">
-          <h1 className="text-4xl font-bold">Admin Dashboard</h1>
+          <h1 className="text-2xl font-bold md:text-4xl">Admin Dashboard</h1>
           <button
             onClick={logout}
             className="px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg font-medium transition-colors"
@@ -31,7 +31,7 @@ export default function AdminDashboard() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-8">
           <div>
             <AddServerForm onSuccess={handleRefresh} />
           </div>

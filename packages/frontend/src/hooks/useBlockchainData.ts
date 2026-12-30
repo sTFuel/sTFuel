@@ -23,24 +23,18 @@ export const useBlockchainData = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        setLoading(true);
         setError(null);
-        
-        console.log('useBlockchainData: Starting to fetch data...');
         const blockchainData = await getBlockchainData();
-        console.log('useBlockchainData: Received data:', blockchainData);
         
         const exchangeRate = calculateExchangeRateFromBlockchain(
           blockchainData.netAssetsBackingShares,
           blockchainData.totalSupply
         );
-        console.log('useBlockchainData: Calculated exchange rate:', exchangeRate);
 
         setData({
           ...blockchainData,
           exchangeRate,
         });
-        console.log('useBlockchainData: Data set successfully');
       } catch (err: any) {
         console.error('useBlockchainData: Error fetching blockchain data:', err);
         setError(err.message || 'Failed to fetch blockchain data');
@@ -51,10 +45,13 @@ export const useBlockchainData = () => {
 
     fetchData();
 
-    // Poll every 30 seconds
+    // Refresh every minute, keeping the last values on screen meanwhile
     const interval = setInterval(fetchData, 60000);
     return () => clearInterval(interval);
   }, []);
 
-  return { data, loading, error };
+  // True when nothing could be loaded yet, so that pages do not present zeros as real values
+  const unavailable = Boolean(error) && data.totalSupply === '0';
+
+  return { data, loading, error, unavailable };
 };

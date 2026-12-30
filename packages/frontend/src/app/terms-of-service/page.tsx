@@ -5,7 +5,7 @@ export default function TermsOfServicePage() {
     <div className="flex flex-col gap-8 max-w-4xl mx-auto">
       {/* Header */}
       <section className="text-center">
-        <h1 className="text-white text-4xl font-black leading-tight tracking-tighter md:text-5xl mb-4">
+        <h1 className="text-white text-3xl font-bold sm:text-4xl leading-tight tracking-tighter md:text-5xl mb-4">
           Terms of Service
         </h1>
         <p className="text-text-secondary-dark text-base font-normal leading-normal md:text-lg text-gray-color">
@@ -15,9 +15,9 @@ export default function TermsOfServicePage() {
 
       {/* Content */}
       <section className="flex flex-col gap-6 text-gray-color">
-        <div className="rounded-xl border border-border-dark/50 bg-card-dark p-6 sm:p-8">
+        <div className="rounded-xl border border-border-dark/50 bg-card-dark p-4 sm:p-8">
           <div className="prose prose-invert max-w-none">
-            <h2 className="text-white text-2xl font-bold mb-4">1. Acceptance of Terms</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl">1. Acceptance of Terms</h2>
             <p className="mb-4 leading-relaxed">
               By accessing, using, or interacting with the sTFuel Protocol ("Protocol"), its smart contracts, website, 
               or any related services (collectively, the "Services"), you ("User", "you", or "your") acknowledge that 
@@ -31,7 +31,7 @@ export default function TermsOfServicePage() {
               certain infrastructure nodes but does not control or operate the Protocol itself.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">2. Description of Services</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">2. Description of Services</h2>
             <p className="mb-4 leading-relaxed">
               The sTFuel Protocol is a decentralized liquid staking protocol that allows users to stake TFuel tokens 
               and receive sTFuel tokens in return. The Protocol operates through smart contracts deployed on blockchain 
@@ -42,7 +42,7 @@ export default function TermsOfServicePage() {
               Use of the Protocol involves substantial risk of loss, including but not limited to total loss of funds.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">3. No Warranties</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">3. No Warranties</h2>
             <p className="mb-4 leading-relaxed">
               THE SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR 
               IMPLIED, INCLUDING BUT NOT LIMITED TO:
@@ -59,7 +59,7 @@ export default function TermsOfServicePage() {
               representations or warranties regarding the Services.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">4. Limitation of Liability</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">4. Limitation of Liability</h2>
             <h3 className="text-white text-xl font-semibold mb-3 mt-6">4.1 General Limitation</h3>
             <p className="mb-4 leading-relaxed">
               TO THE MAXIMUM EXTENT PERMITTED BY SWISS LAW, NEITHER THE PROTOCOL DEVELOPERS, OPENTHETA AG, NOR ANY OF 
@@ -124,7 +124,7 @@ export default function TermsOfServicePage() {
               of such damages and regardless of the theory of liability (contract, tort, or otherwise).
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">5. Assumption of Risk</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">5. Assumption of Risk</h2>
             <p className="mb-4 leading-relaxed">
               You acknowledge and agree that:
             </p>
@@ -141,7 +141,7 @@ export default function TermsOfServicePage() {
               You expressly acknowledge and assume all risks associated with using the Services.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">6. User Responsibilities</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">6. User Responsibilities</h2>
             <p className="mb-4 leading-relaxed">
               You are solely responsible for:
             </p>
@@ -156,7 +156,7 @@ export default function TermsOfServicePage() {
               <li>Not using the Services for any illegal or unauthorized purpose</li>
             </ul>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">7. No Financial Advice</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">7. No Financial Advice</h2>
             <p className="mb-4 leading-relaxed">
               The Services do not constitute financial, investment, legal, or tax advice. Nothing in the Services should 
               be construed as a recommendation to buy, sell, or hold any digital asset. You should consult with qualified 
@@ -167,7 +167,7 @@ export default function TermsOfServicePage() {
               through the Services is for informational purposes only.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">8. Indemnification</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">8. Indemnification</h2>
             <p className="mb-4 leading-relaxed">
               You agree to indemnify, defend, and hold harmless the Protocol developers, OpenTheta AG, and their 
               respective directors, officers, employees, agents, affiliates, and representatives from and against any 
@@ -182,7 +182,7 @@ export default function TermsOfServicePage() {
               <li>Any transactions you initiate or authorize</li>
             </ul>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">9. Force Majeure</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">9. Force Majeure</h2>
             <p className="mb-4 leading-relaxed">
               Neither the Protocol developers nor OpenTheta AG shall be liable for any failure or delay in performance 
               under these Terms resulting from circumstances beyond their reasonable control, including but not limited to:
@@ -198,7 +198,7 @@ export default function TermsOfServicePage() {
               <li>Any other event that is beyond the reasonable control of the parties</li>
             </ul>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">10. Protocol Modifications and Discontinuation</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">10. Protocol Modifications and Discontinuation</h2>
             <p className="mb-4 leading-relaxed">
               The Protocol developers reserve the right to modify, upgrade, or discontinue the Protocol or any part 
               thereof at any time, with or without notice. OpenTheta AG reserves the right to modify, suspend, or 
@@ -209,7 +209,7 @@ export default function TermsOfServicePage() {
               such modifications, upgrades, or discontinuations.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">11. Third-Party Services</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">11. Third-Party Services</h2>
             <p className="mb-4 leading-relaxed">
               The Services may integrate with or rely on third-party services, including wallet providers, blockchain 
               networks, and other infrastructure providers. The Protocol developers and OpenTheta AG are not responsible 
@@ -217,7 +217,7 @@ export default function TermsOfServicePage() {
               services is subject to their respective terms of service and privacy policies.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">12. Prohibited Uses</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">12. Prohibited Uses</h2>
             <p className="mb-4 leading-relaxed">
               You agree not to use the Services:
             </p>
@@ -231,28 +231,28 @@ export default function TermsOfServicePage() {
               <li>For any purpose that is harmful to the Protocol or its users</li>
             </ul>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">13. Intellectual Property</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">13. Intellectual Property</h2>
             <p className="mb-4 leading-relaxed">
               The Protocol's smart contracts are open-source and may be subject to their respective licenses. The 
               website, documentation, and other materials may be protected by copyright and other intellectual property 
               laws. You may not copy, modify, distribute, or create derivative works without proper authorization.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">14. Severability</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">14. Severability</h2>
             <p className="mb-4 leading-relaxed">
               If any provision of these Terms is found to be unenforceable or invalid under Swiss law, such provision 
               shall be modified to the minimum extent necessary to make it enforceable, or if modification is not 
               possible, it shall be severed from these Terms. The remaining provisions shall remain in full force and effect.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">15. Entire Agreement</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">15. Entire Agreement</h2>
             <p className="mb-4 leading-relaxed">
               These Terms, together with the Privacy Policy, constitute the entire agreement between you and the Protocol 
               regarding your use of the Services and supersede all prior or contemporaneous agreements, understandings, 
               or communications.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">16. Changes to Terms</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">16. Changes to Terms</h2>
             <p className="mb-4 leading-relaxed">
               We reserve the right to modify these Terms at any time. We will notify you of any material changes by 
               posting the updated Terms on this page and updating the "Last updated" date. Your continued use of the 
@@ -262,7 +262,7 @@ export default function TermsOfServicePage() {
               If you do not agree to the modified Terms, you must discontinue use of the Services immediately.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">17. Governing Law and Jurisdiction</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">17. Governing Law and Jurisdiction</h2>
             <p className="mb-4 leading-relaxed">
               These Terms are governed by and construed in accordance with the laws of Switzerland, without regard to 
               its conflict of law provisions.
@@ -276,7 +276,7 @@ export default function TermsOfServicePage() {
               consumer protection laws that may provide for different governing law or jurisdiction.
             </p>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">18. Contact Information</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">18. Contact Information</h2>
             <p className="mb-4 leading-relaxed">
               If you have any questions about these Terms, please contact:
             </p>
@@ -287,7 +287,7 @@ export default function TermsOfServicePage() {
               <p className="mb-2">Email: contact@opentheta.io</p>
             </div>
 
-            <h2 className="text-white text-2xl font-bold mb-4 mt-8">19. Acknowledgment</h2>
+            <h2 className="text-white text-xl font-bold mb-4 md:text-2xl mt-8">19. Acknowledgment</h2>
             <p className="mb-4 leading-relaxed">
               BY USING THE SERVICES, YOU ACKNOWLEDGE THAT YOU HAVE READ, UNDERSTOOD, AND AGREE TO BE BOUND BY THESE TERMS. 
               YOU FURTHER ACKNOWLEDGE THAT YOU UNDERSTAND THE RISKS ASSOCIATED WITH USING THE SERVICES, INCLUDING THE RISK 

@@ -343,8 +343,8 @@ export const NodeDetailModal = ({ node, onClose, onUpdated }: NodeDetailModalPro
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-6 shadow-2xl">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-4">
+      <div className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-2xl font-semibold">{node.nodeId}</h3>

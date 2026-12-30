@@ -4,6 +4,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import FloatingActionButton from '@/components/FloatingActionButton';
 import MobileNavBar from '@/components/MobileNavBar';
+import "@fontsource-variable/space-grotesk";
 import "./globals.css";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://stfuel.com';
@@ -51,7 +52,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#4D5BFF",
+  viewportFit: "cover",
+  themeColor: "#121217",
 };
 
 export default function RootLayout({
@@ -63,16 +65,12 @@ export default function RootLayout({
     <html lang="en" className="dark">
       <body className="font-display bg-background-dark text-white">
         <ClientProviders>
-          <div className="relative flex min-h-screen w-full flex-col">
-            <div className="layout-container flex h-full grow flex-col items-center">
-              <div className="w-full max-w-5xl px-4 sm:px-6 lg:px-8">
-                <Header />
-              </div>
-              <main className="w-full max-w-5xl flex-1 px-4 py-8 pb-20 sm:px-6 lg:px-8 md:pb-8">
-                {children}
-              </main>
-              <Footer />
-            </div>
+          <div className="relative flex min-h-dvh w-full flex-col items-center pb-[var(--mobile-nav-height)] md:pb-0">
+            <Header />
+            <main className="w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+              {children}
+            </main>
+            <Footer />
             <FloatingActionButton />
           </div>
           <MobileNavBar />

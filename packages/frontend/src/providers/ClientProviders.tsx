@@ -4,6 +4,7 @@ import { Toaster } from 'react-hot-toast';
 import { apolloClient } from '@/lib/apolloClient';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { AdminProvider } from '@/contexts/AdminContext';
+import { WalletModalProvider } from '@/contexts/WalletModalContext';
 import { ReownProvider } from '@/providers/ReownProvider';
 
 interface ClientProvidersProps {
@@ -16,7 +17,7 @@ export const ClientProviders = ({ children }: ClientProvidersProps) => {
       <ReownProvider>
         <AuthProvider>
           <AdminProvider>
-          {children}
+          <WalletModalProvider>{children}</WalletModalProvider>
           <Toaster
             position="top-right"
             toastOptions={{

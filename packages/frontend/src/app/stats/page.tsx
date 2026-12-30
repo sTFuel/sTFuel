@@ -3,8 +3,9 @@ import { useState, useRef, useMemo } from 'react';
 import { useQuery } from '@apollo/client/react';
 import { GET_HOURLY_SNAPSHOTS, GET_DAILY_SNAPSHOTS, GET_EDGE_NODES, GET_USERS } from '@/graphql/queries';
 import StatsCard from '@/components/StatsCard';
-import { formatTFuel, formatTFuelBigInt, formatNumber, formatAddress, formatDate, parseTimestamp, calculateNetStaked } from '@/lib/formatters';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import DataTable from '@/components/DataTable';
+import { formatTFuelBigInt, formatNumber, formatAddress, parseTimestamp, calculateNetStaked } from '@/lib/formatters';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useAPR } from '@/hooks/useAPR';
 import { useBlockchainData } from '@/hooks/useBlockchainData';
 
@@ -16,10 +17,10 @@ export default function Stats() {
   const [dateRange, setDateRange] = useState('7d');
 
   // Use the APR hook
-  const { apr, loading: aprLoading, error: aprError, dataPoints, timeRange } = useAPR();
+  const { apr, loading: aprLoading, error: aprError } = useAPR();
 
   // Use blockchain data hook for real-time on-chain data
-  const { data: blockchainData, loading: blockchainLoading, error: blockchainError } = useBlockchainData();
+  const { data: blockchainData, loading: blockchainLoading, unavailable } = useBlockchainData();
 
   // Stable query variables to prevent unnecessary re-renders
   const edgeNodesVariablesRef = useRef({ first: 50 });
@@ -210,7 +211,7 @@ export default function Stats() {
   }, [snapshots, dateRange, snapshotVariables.useDaily]);
 
   const metricOptions = [
-    { value: 'stfuelRate', label: 'sTFuel/TFuel Rate' },
+    { value: 'stfuelRate', label: 'Exchange Rate' },
     { value: 'tfuelBacking', label: 'TFuel Backing' },
     { value: 'stakedTFuel', label: 'Staked TFuel' },
     { value: 'holdersCount', label: 'Holders Count' },
@@ -225,127 +226,133 @@ export default function Stats() {
     { id: 'users', label: 'Users' },
   ];
 
+  const chainValue = (value: string) => (unavailable ? '–' : value);
+  const stakedPercentage =
+    (parseFloat(blockchainData.totalStakedTFuel) / parseFloat(blockchainData.netAssetsBackingShares)) * 100 || 0;
+  const holders = chartData[chartData.length - 1]?.holdersCount;
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6 md:gap-8">
+      <h1 className="text-2xl font-bold text-white md:text-3xl">Stats</h1>
+
       {/* Stats Overview */}
       <section>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatsCard
-                label="sTFuel Total Supply"
-                value={blockchainLoading ? 'Loading...' : formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalSupply)))}
-                color="theta"
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'Real-time on-chain data'}
-            />
-            <StatsCard
-                label="Total TFuel Backing"
-                value={blockchainLoading ? 'Loading...' : formatNumber(parseFloat(formatTFuelBigInt(blockchainData.netAssetsBackingShares)))}
-                color="tfuel"
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'Real-time on-chain data'}
-            />
-            <StatsCard
-                label="TFuel Staked %"
-                value={blockchainLoading ? 'Loading...' : `${((parseFloat(blockchainData.totalStakedTFuel) / parseFloat(blockchainData.netAssetsBackingShares)) * 100).toFixed(1)}%`}
-                color="theta"
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'Real-time on-chain data'}
-            />
-            <StatsCard
-                label="Total TFuel Staked"
-                value={blockchainLoading ? 'Loading...' : formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalStakedTFuel)))}
-                color="tfuel"
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'Real-time on-chain data'}
-            />
-            <StatsCard
-                label="Approx. APR"
-                value={aprLoading ? 'Loading...' : `${formatNumber(apr)}%`}
-                color="secondary"
-                subtitle={aprLoading ? 'Get APR...' : `Based on historical data`}
-            />
-            <StatsCard
-                label="Exchange Rate"
-                value={blockchainLoading ? 'Loading...' : `${blockchainData.exchangeRate.toFixed(4)}`}
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'sTFuel per TFuel'}
-                color="theta"
-            />
-            <StatsCard
-                label="Active EdgeNodes"
-                value={blockchainLoading ? 'Loading...' : formatNumber(blockchainData.usedNodes)}
-                color="secondary"
-                subtitle={blockchainLoading ? 'Get real-time data...' : 'Real-time on-chain data'}
-            />
-            <StatsCard
-                label="Holders"
-                value={blockchainLoading ? 'Loading...' : `${chartData[chartData.length - 1]?.holdersCount || 0}`}
-                subtitle={blockchainLoading ? 'Get holders count...' : 'Based on last snapshot'}
-                color="theta"
-            />
+        <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+          <StatsCard
+            label="sTFuel Supply"
+            loading={blockchainLoading}
+            value={chainValue(formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalSupply))))}
+            color="theta"
+          />
+          <StatsCard
+            label="TFuel Backing"
+            loading={blockchainLoading}
+            value={chainValue(formatNumber(parseFloat(formatTFuelBigInt(blockchainData.netAssetsBackingShares))))}
+            color="tfuel"
+          />
+          <StatsCard
+            label="TFuel Staked"
+            loading={blockchainLoading}
+            value={chainValue(formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalStakedTFuel))))}
+            color="tfuel"
+          />
+          <StatsCard
+            label="Staked Share"
+            loading={blockchainLoading}
+            value={chainValue(`${stakedPercentage.toFixed(1)}%`)}
+            color="theta"
+          />
+          <StatsCard
+            label="Approx. APR"
+            loading={aprLoading}
+            value={aprError ? '–' : `${formatNumber(apr)}%`}
+            color="secondary"
+          />
+          <StatsCard
+            label="TFuel per sTFuel"
+            loading={blockchainLoading}
+            value={chainValue(blockchainData.exchangeRate.toFixed(4))}
+            color="theta"
+          />
+          <StatsCard
+            label="Active EdgeNodes"
+            loading={blockchainLoading}
+            value={chainValue(formatNumber(blockchainData.usedNodes))}
+            color="secondary"
+          />
+          <StatsCard
+            label="Holders"
+            loading={hourlyLoading && holders === undefined}
+            value={holders === undefined ? '–' : formatNumber(holders)}
+            color="theta"
+          />
         </div>
+        <p className="mt-3 text-xs text-text-secondary-dark md:text-sm">
+          Live on-chain data. APR is based on historical data, and holders on the latest snapshot.
+        </p>
       </section>
 
       {/* Tabs */}
-      <section>
-        <div className="border-b border-border-dark/50">
-          <nav className="flex space-x-8">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={`py-2 px-1 border-b-2 font-medium text-sm transition-colors ${
-                  activeTab === tab.id
-                    ? 'border-tfuel text-tfuel-color'
-                    : 'border-transparent text-text-secondary-dark hover:text-tfuel-color hover:border-tfuel/50'
-                } hover:cursor-pointer`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-      </section>
+      <div role="tablist" aria-label="Statistics" className="flex border-b border-border-dark/50 md:gap-4">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id as TabType)}
+            className={`-mb-px min-h-11 flex-1 cursor-pointer border-b-2 px-3 font-medium transition-colors md:flex-none ${
+              activeTab === tab.id
+                ? 'border-tfuel text-tfuel'
+                : 'border-transparent text-text-secondary-dark hover:text-tfuel'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
       {/* Tab Content */}
       <section>
         {activeTab === 'general' && (
-          <div className="space-y-6">
+          <div className="space-y-4 md:space-y-6">
             {/* Chart Controls */}
-            <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-              <div className="flex gap-4">
-                <select
-                  value={selectedMetric}
-                  onChange={(e) => setSelectedMetric(e.target.value)}
-                  className="px-3 py-2 bg-background-dark border border-border-dark rounded-lg text-white focus:border-tfuel focus:outline-none hover:cursor-pointer"
-                >
-                  {metricOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={dateRange}
-                  onChange={(e) => setDateRange(e.target.value)}
-                  className="px-3 py-2 bg-background-dark border border-border-dark rounded-lg text-white focus:border-tfuel focus:outline-none pl-8 hover:cursor-pointer"
-                >
-                  <option value="24h">Last 24 hours</option>
-                  <option value="7d">Last 7 days</option>
-                  <option value="30d">Last 30 days</option>
-                  <option value="90d">Last 90 days</option>
-                  <option value="1y">Last year</option>
-                </select>
-              </div>
+            <div className="grid grid-cols-2 gap-3 sm:flex">
+              <select
+                aria-label="Metric"
+                value={selectedMetric}
+                onChange={(e) => setSelectedMetric(e.target.value)}
+                className="field min-w-0 cursor-pointer sm:w-auto"
+              >
+                {metricOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Time range"
+                value={dateRange}
+                onChange={(e) => setDateRange(e.target.value)}
+                className="field min-w-0 cursor-pointer sm:w-auto"
+              >
+                <option value="24h">Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="90d">Last 90 days</option>
+                <option value="1y">Last year</option>
+              </select>
             </div>
 
             {/* Chart */}
-            <div className="bg-card-dark border border-border-dark/50 rounded-xl p-6">
+            <div className="bg-card-dark border border-border-dark/50 rounded-xl p-4 md:p-6">
               <h3 className="text-lg font-semibold text-white mb-4">
                 {metricOptions.find(m => m.value === selectedMetric)?.label} Over Time
-                {hourlyLoading && (
-                  <span className="ml-2 text-sm text-text-secondary-dark">(Loading...)</span>
-                )}
                 <div className="text-sm font-normal text-text-secondary-dark mt-1">
                   Times displayed in {Intl.DateTimeFormat().resolvedOptions().timeZone} timezone
                 </div>
               </h3>
-              <div className="h-80">
+              <div className="h-64 md:h-80">
                 {hourlyLoading ? (
                   <div className="flex items-center justify-center h-full text-text-secondary-dark">
                     <div className="flex items-center gap-2">
@@ -359,7 +366,7 @@ export default function Stats() {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <LineChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#325567" />
                       <XAxis 
                         dataKey="timeValue" 
@@ -372,61 +379,26 @@ export default function Stats() {
                         ticks={generateFixedTicks(dateRange)}
                         tickFormatter={(value) => {
                           const date = new Date(value);
-                          
-                          switch (dateRange) {
-                            case '24h':
-                              // For 24 hours: show time labels in local timezone
-                              return date.toLocaleTimeString('en-US', { 
-                                hour: 'numeric',
-                                hour12: true,
-                                timeZoneName: 'short'
-                              });
-                            case '7d':
-                              // For 7 days: show daily labels in local timezone
-                              return date.toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                day: 'numeric'
-                              });
-                            case '30d':
-                              // For 30 days: show every 2 days in local timezone
-                              const dayOfMonth30 = date.getDate();
-                              return dayOfMonth30 % 2 === 0 ? date.toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                day: 'numeric'
-                              }) : '';
-                            case '90d':
-                              // For 90 days: show every 6 days in local timezone
-                              const dayOfMonth90 = date.getDate();
-                              return dayOfMonth90 % 6 === 0 ? date.toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                day: 'numeric'
-                              }) : '';
-                            case '1y':
-                              // For 1 year: show monthly labels in local timezone
-                              return date.getDate() === 1 ? date.toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                year: '2-digit'
-                              }) : '';
-                            default:
-                              return date.toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                day: 'numeric'
-                              });
+                          if (dateRange === '24h') {
+                            return date.toLocaleTimeString('en-US', { hour: 'numeric', hour12: true });
                           }
+                          if (dateRange === '1y') {
+                            return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+                          }
+                          return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
                         }}
-                        interval={0} // Let tickFormatter control which labels to show
-                        angle={-45}
-                        textAnchor="end"
-                        height={60}
+                        interval="preserveStartEnd" // Drops labels that do not fit the screen
+                        minTickGap={16}
                       />
                       <YAxis 
+                        width={56}
                         stroke="#A0A0B0"
                         fontSize={12}
                         tick={{ fill: '#A0A0B0' }}
                         domain={['dataMin', 'dataMax']}
                         tickFormatter={(value) => {
                           if (selectedMetric === 'stfuelRate') {
-                            return value.toFixed(4);
+                            return value.toFixed(5);
                           } else if (selectedMetric === 'apr') {
                             return `${value.toFixed(1)}%`;
                           } else if (selectedMetric === 'holdersCount' || selectedMetric === 'edgeNodesCount') {
@@ -453,9 +425,8 @@ export default function Stats() {
                               day: 'numeric',
                               hour: '2-digit',
                               minute: '2-digit',
-                              second: '2-digit',
                               timeZoneName: 'short'
-                            })} (${data.timezone})`;
+                            })}`;
                           }
                           return label;
                         }}
@@ -471,13 +442,13 @@ export default function Stats() {
                           }
                         }}
                       />
-                      <Legend />
                       <Line 
                         type="monotone" 
                         dataKey={selectedMetric} 
                         stroke="#ec8853" 
                         strokeWidth={2}
-                        dot={{ fill: '#ec8853', strokeWidth: 2, r: 3 }}
+                        dot={chartData.length < 2}
+                        activeDot={{ r: 5 }}
                         connectNulls={false}
                       />
                     </LineChart>
@@ -489,142 +460,61 @@ export default function Stats() {
         )}
 
         {activeTab === 'edgenodes' && (
-          <div className="bg-card-dark border border-border-dark/50 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-border-dark/50">
-              <h3 className="text-lg font-semibold text-white">EdgeNodes</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-background-dark">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Address
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Total Staked
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Node Type
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Is Live
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-dark/50">
-                  {edgeNodesLoading ? (
-                    <tr>
-                      <td colSpan={5} className="px-6 py-4 text-center text-text-secondary-dark">
-                        Loading...
-                      </td>
-                    </tr>
-                  ) : edgeNodes.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-6 py-4 text-center text-text-secondary-dark">
-                        No edge nodes found
-                      </td>
-                    </tr>
-                  ) : (
-                    edgeNodes.map((node: any) => (
-                      <tr key={node.id} className="hover:bg-background-dark/50">
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-white font-mono">
-                          {formatAddress(node.address.address)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                            node.unstakeBlock 
-                              ? 'bg-yellow-500/20 text-yellow-400' 
-                              : node.isActive 
-                                ? 'bg-green-500/20 text-green-400' 
-                                : 'bg-red-500/20 text-red-400'
-                          }`}>
-                            {node.unstakeBlock ? 'Unstaking' : node.isActive ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-white">
-                          {formatTFuelBigInt(calculateNetStaked(node.totalStaked, node.totalUnstaked))}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary-dark">
-                          {node.nodeType || 'N/A'}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                            node.isLive 
-                              ? 'bg-blue-500/20 text-blue-400' 
-                              : 'bg-gray-500/20 text-gray-400'
-                          }`}>
-                            {node.isLive ? 'Live' : 'Offline'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <div className="overflow-hidden rounded-xl border border-border-dark/50 bg-card-dark">
+            <h2 className="border-b border-border-dark/50 px-4 py-4 text-lg font-semibold text-white md:px-6">EdgeNodes</h2>
+            <DataTable
+              rows={edgeNodes}
+              rowKey={(node: any) => node.id}
+              loading={edgeNodesLoading}
+              empty="No edge nodes found"
+              columns={[
+                { header: 'Address', cell: (node) => <span className="font-mono">{formatAddress(node.address.address)}</span> },
+                {
+                  header: 'Status',
+                  cell: (node) => (
+                    <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                      node.unstakeBlock
+                        ? 'bg-yellow-500/20 text-yellow-400'
+                        : node.isActive
+                          ? 'bg-green-500/20 text-green-400'
+                          : 'bg-red-500/20 text-red-400'
+                    }`}>
+                      {node.unstakeBlock ? 'Unstaking' : node.isActive ? 'Active' : 'Inactive'}
+                    </span>
+                  ),
+                },
+                { header: 'Total Staked', cell: (node) => formatTFuelBigInt(calculateNetStaked(node.totalStaked, node.totalUnstaked)) },
+                { header: 'Node Type', cell: (node) => node.nodeType || 'N/A' },
+                {
+                  header: 'Is Live',
+                  cell: (node) => (
+                    <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                      node.isLive ? 'bg-blue-500/20 text-blue-400' : 'bg-gray-500/20 text-gray-400'
+                    }`}>
+                      {node.isLive ? 'Live' : 'Offline'}
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
 
         {activeTab === 'users' && (
-          <div className="bg-card-dark border border-border-dark/50 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-border-dark/50">
-              <h3 className="text-lg font-semibold text-white">Top Holders</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-background-dark">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Address
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      sTFuel Balance
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Total Deposited
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary-dark uppercase tracking-wider">
-                      Total Withdrawn
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-dark/50">
-                  {usersLoading ? (
-                    <tr>
-                      <td colSpan={4} className="px-6 py-4 text-center text-text-secondary-dark">
-                        Loading...
-                      </td>
-                    </tr>
-                  ) : users.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-6 py-4 text-center text-text-secondary-dark">
-                        No users found
-                      </td>
-                    </tr>
-                  ) : (
-                    users.map((user: any) => (
-                      <tr key={user.id} className="hover:bg-background-dark/50">
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-white font-mono">
-                          {formatAddress(user.address.address)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-white">
-                          {formatTFuelBigInt(user.stfuelBalance)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary-dark">
-                          {formatTFuelBigInt(user.totalDeposited)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary-dark">
-                          {formatTFuelBigInt(user.totalWithdrawn)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <div className="overflow-hidden rounded-xl border border-border-dark/50 bg-card-dark">
+            <h2 className="border-b border-border-dark/50 px-4 py-4 text-lg font-semibold text-white md:px-6">Top Holders</h2>
+            <DataTable
+              rows={users}
+              rowKey={(user: any) => user.id}
+              loading={usersLoading}
+              empty="No users found"
+              columns={[
+                { header: 'Address', cell: (user) => <span className="font-mono">{formatAddress(user.address.address)}</span> },
+                { header: 'sTFuel Balance', cell: (user) => formatTFuelBigInt(user.stfuelBalance) },
+                { header: 'Total Deposited', cell: (user) => formatTFuelBigInt(user.totalDeposited) },
+                { header: 'Total Withdrawn', cell: (user) => formatTFuelBigInt(user.totalWithdrawn) },
+              ]}
+            />
           </div>
         )}
       </section>
