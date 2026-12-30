@@ -1,169 +1,89 @@
-import { useState, useEffect } from 'react';
-import { useQuery } from '@apollo/client/react';
-import { GET_SYNC_STATUS, GET_REDEMPTION_QUEUE_FOR_KEEPER } from '@/graphql/queries';
-import { useContract } from './useContract';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { nodeManagerContract } from '@/lib/blockchainProvider';
+import { findKeeperAction, type KeeperAction } from '@/lib/keeperActions';
 import { formatTFuelBigInt } from '@/lib/formatters';
+import type { useContract } from './useContract';
 
-export type ActionType = 'pokeQueue' | 'stakeTFuel' | 'updateUnstakingNodes' | null;
+const POLL_INTERVAL = 30_000;
+// The public RPC can answer from a node that is a few blocks behind
+const SETTLE_TIME = 10_000;
 
-export interface ActionButtonData {
-  type: ActionType;
-  label: string;
-  execute: () => Promise<void>;
-  tfuelEarned?: string; // For pokeQueue action
-}
+type Transactions = Pick<ReturnType<typeof useContract>, 'pokeQueue' | 'stakeTFuel' | 'updateUnstakingNodes'>;
 
-export const useActionButton = (): ActionButtonData | null => {
-  const {
-    getTotalAssetsTFuel,
-    getTotalTFuelReserved,
-    unstakedNodesLength,
-    getKeeperTipMax,
-    pokeQueue,
-    stakeTFuel,
-    updateUnstakingNodes,
-  } = useContract();
-
-  const [action, setAction] = useState<ActionButtonData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  // Query sync status
-  const { data: syncData, loading: syncLoading } = useQuery(GET_SYNC_STATUS, {
-    fetchPolicy: 'network-only',
-    pollInterval: 30000, // Poll every 30 seconds
-  });
-
-  // Query redemption queue for keeper (status: 'pending')
-  const { data: queueData, loading: queueLoading } = useQuery(GET_REDEMPTION_QUEUE_FOR_KEEPER, {
-    variables: { first: 1000, status: 'pending' }, // Fetch enough entries - if more than 1000, we might miss some but that's unlikely
-    fetchPolicy: 'network-only',
-    pollInterval: 30000,
-  });
-
-  useEffect(() => {
-    const checkActions = async () => {
-      setLoading(true);
-      try {
-        const lastBlockNumber = (syncData as any)?.syncStatus?.lastBlockNumber 
-          ? BigInt((syncData as any).syncStatus.lastBlockNumber) 
-          : null;
-
-        if (!lastBlockNumber) {
-          setAction(null);
-          setLoading(false);
-          return;
-        }
-
-        // Priority 1: Check if queue needs updating
-        const redemptionQueue = (queueData as any)?.redemptionQueue?.edges?.map((edge: any) => edge.node) || [];
-        const readyQueueEntries = redemptionQueue.filter((entry: any) => {
-          // Filter: creditedBlock == null AND unlockBlockNumber < lastBlockNumber
-          if (entry.creditedBlock !== null) return false;
-          if (!entry.unlockBlockNumber) return false;
-          
-          const unlockBlockNumber = BigInt(entry.unlockBlockNumber);
-          return unlockBlockNumber < lastBlockNumber;
-        });
-
-        if (readyQueueEntries.length > 0) {
-          // Calculate total keeper tip fee
-          const totalTipFee = readyQueueEntries.reduce((sum: bigint, entry: any) => {
-            const tipFee = entry.keepersTipFee ? BigInt(entry.keepersTipFee) : BigInt(0);
-            return sum + tipFee;
-          }, BigInt(0));
-
-          // Get keeper tip max
-          const keeperTipMax = await getKeeperTipMax();
-          const maxTip = keeperTipMax ? BigInt(keeperTipMax.toString()) : null;
-
-          // Cap at keeperTipMax if it exists
-          const cappedTipFee = maxTip && totalTipFee > maxTip ? maxTip : totalTipFee;
-
-          // Pass maxItems - use the number of ready entries or a reasonable max like 100
-          const maxItems = readyQueueEntries.length > 100 ? '100' : readyQueueEntries.length.toString();
-          
-          setAction({
-            type: 'pokeQueue',
-            label: `Update Queue and Earn ${formatTFuelBigInt(cappedTipFee.toString())} TFuel`,
-            execute: async () => {
-              await pokeQueue(maxItems);
-            },
-            tfuelEarned: formatTFuelBigInt(cappedTipFee.toString()),
-          });
-          setLoading(false);
-          return;
-        }
-
-        // Priority 2: Check if we can stake TFuel
-        // Condition: totalAssetsTFuel > 10000 TFuel + getTotalTFuelReserved()
-        const totalAssetsTFuel = await getTotalAssetsTFuel();
-        const totalTFuelReserved = await getTotalTFuelReserved();
-
-        if (totalAssetsTFuel && totalTFuelReserved) {
-          const assets = BigInt(totalAssetsTFuel.toString());
-          const reserved = BigInt(totalTFuelReserved.toString());
-          // 10k TFuel in wei (10,000 * 10^18)
-          const tenKTFuel = BigInt('10000000000000000000000');
-          const minRequired = tenKTFuel + reserved;
-
-          if (assets > minRequired) {
-            setAction({
-              type: 'stakeTFuel',
-              label: 'Stake TFuel',
-              execute: async () => {
-                await stakeTFuel();
-              },
-            });
-            setLoading(false);
-            return;
-          }
-        }
-
-        // Priority 3: Check if we need to update unstaking nodes
-        const unstakedLength = await unstakedNodesLength();
-        if (unstakedLength && BigInt(unstakedLength.toString()) > BigInt(0)) {
-          setAction({
-            type: 'updateUnstakingNodes',
-            label: 'Update Unstaking Nodes',
-            execute: async () => {
-              await updateUnstakingNodes(unstakedLength.toString());
-            },
-          });
-          setLoading(false);
-          return;
-        }
-
-        // No action needed
-        setAction(null);
-      } catch (error) {
-        console.error('Error checking actions:', error);
-        setAction(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (!syncLoading && !queueLoading) {
-      checkActions();
-    }
-  }, [
-    syncData,
-    queueData,
-    syncLoading,
-    queueLoading,
-    getTotalAssetsTFuel,
-    getTotalTFuelReserved,
-    unstakedNodesLength,
-    getKeeperTipMax,
-    pokeQueue,
-    stakeTFuel,
-    updateUnstakingNodes,
-  ]);
-
-  if (loading || syncLoading || queueLoading) {
-    return null; // Don't show button while loading
+const getLabel = (action: KeeperAction): string => {
+  switch (action.type) {
+    case 'pokeQueue':
+      return `Update Queue and Earn ${formatTFuelBigInt(action.tip)} TFuel`;
+    case 'stakeTFuel':
+      return 'Stake TFuel';
+    case 'updateUnstakingNodes':
+      return 'Update Unstaking Nodes';
   }
-
-  return action;
 };
 
+/** Offers the maintenance call that the contracts need, and nothing when they need none */
+export const useActionButton = ({ pokeQueue, stakeTFuel, updateUnstakingNodes }: Transactions) => {
+  const [action, setAction] = useState<KeeperAction | null>(null);
+  const settledAt = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (document.hidden || Date.now() < settledAt.current) return;
+    try {
+      const found = await findKeeperAction(nodeManagerContract);
+      if (Date.now() >= settledAt.current) setAction(found);
+    } catch (error) {
+      // Keep what is shown; it is checked again before a transaction is sent
+      console.warn('Could not check for contract maintenance:', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    const first = setTimeout(refresh, 0);
+    const interval = setInterval(refresh, POLL_INTERVAL);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(first);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [refresh]);
+
+  /** Hides the button after a transaction until the RPC has caught up */
+  const markDone = useCallback(() => {
+    settledAt.current = Date.now() + SETTLE_TIME;
+    setAction(null);
+    setTimeout(refresh, SETTLE_TIME);
+  }, [refresh]);
+
+  /** Returns the transaction, or null when none was sent */
+  const execute = useCallback(async () => {
+    let current: KeeperAction | null;
+    try {
+      current = await findKeeperAction(nodeManagerContract);
+    } catch (error) {
+      console.error('Could not check for contract maintenance:', error);
+      toast.error('Could not reach the Theta network. Please try again.');
+      return null;
+    }
+
+    setAction(current);
+    if (current?.type !== action?.type) {
+      toast('This was already done by someone else, so no transaction is needed.');
+      return null;
+    }
+
+    switch (current?.type) {
+      case 'pokeQueue':
+        return pokeQueue(current.items.toString());
+      case 'stakeTFuel':
+        return stakeTFuel();
+      case 'updateUnstakingNodes':
+        return updateUnstakingNodes(current.nodes.toString());
+      default:
+        return null;
+    }
+  }, [action, pokeQueue, stakeTFuel, updateUnstakingNodes]);
+
+  return { label: action && getLabel(action), execute, markDone };
+};
