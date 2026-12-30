@@ -365,7 +365,7 @@ export const NodeDetailModal = ({ node, onClose, onUpdated }: NodeDetailModalPro
             <h4 className="text-lg font-semibold">Node Info</h4>
             <p className="text-sm text-gray-400">
               Address:{' '}
-              <span className="font-mono text-white">
+              <span className="break-all font-mono text-white">
                 {node.address || 'N/A'}
               </span>
             </p>
