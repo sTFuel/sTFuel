@@ -1,21 +1,28 @@
 'use client';
 import { useState, useEffect, Suspense } from 'react';
-import { useQuery } from '@apollo/client/react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { ethers } from 'ethers';
 import { useAuth } from '@/contexts/AuthContext';
 import { useContract } from '@/hooks/useContract';
 import { useAPR } from '@/hooks/useAPR';
 import { useBlockchainData } from '@/hooks/useBlockchainData';
+import { useOpenWalletModal } from '@/contexts/WalletModalContext';
+import AmountInput from '@/components/AmountInput';
+import { ArrowRightIcon } from '@/components/icons';
 import StatsCard from '@/components/StatsCard';
 import TransactionConfirmationModal from '@/components/TransactionConfirmationModal';
-import { formatTFuel, formatTFuelBigInt, formatNumber, calculateExchangeRate, parseTFuel } from '@/lib/formatters';
+import { formatTFuel, formatTFuelBigInt, formatNumber, parseTFuel } from '@/lib/formatters';
+
+// Left in the wallet by the Max button so that the mint can still pay its network fee
+const GAS_RESERVE = ethers.parseEther('5');
 
 function HomeContent() {
   const searchParams = useSearchParams();
-  const { user } = useAuth();
+  const { user, getProvider } = useAuth();
+  const openWalletModal = useOpenWalletModal();
   const { 
     mint, 
-    getPPS, 
     getMintFeeBps,
     showConfirmation,
     pendingTransaction,
@@ -23,8 +30,8 @@ function HomeContent() {
     handleTransactionCancel,
     isTransactionExecuting
   } = useContract();
-  const { apr, loading: aprLoading, dataPoints, timeRange } = useAPR();
-  const { data: blockchainData, loading: blockchainLoading } = useBlockchainData();
+  const { apr, loading: aprLoading, error: aprError } = useAPR();
+  const { data: blockchainData, loading: blockchainLoading, unavailable } = useBlockchainData();
   
   const [tfuelAmount, setTfuelAmount] = useState('');
   const [mintError, setMintError] = useState<string | null>(null);
@@ -34,6 +41,8 @@ function HomeContent() {
   const [mintFeeBps, setMintFeeBps] = useState<number>(20); // Default 0.2%
   const [exchangeRate, setExchangeRate] = useState<number>(1);
   const [wasMinting, setWasMinting] = useState(false);
+
+  const [tfuelBalance, setTfuelBalance] = useState<bigint | null>(null);
 
   // Get referral ID from URL
   const referralId = searchParams.get('referralID');
@@ -74,6 +83,40 @@ function HomeContent() {
     loadContractData();
   }, []);
 
+  // Load the TFuel balance on connect and again after each mint
+  useEffect(() => {
+    let cancelled = false;
+    const loadBalance = async () => {
+      if (!user?.address) {
+        setTfuelBalance(null);
+        return;
+      }
+      try {
+        const balance = await getProvider()?.getBalance(user.address);
+        if (!cancelled && balance !== undefined) setTfuelBalance(balance);
+      } catch (error) {
+        console.error('Error loading TFuel balance:', error);
+      }
+    };
+    if (!mintLoading) loadBalance();
+    return () => {
+      cancelled = true;
+    };
+    // getProvider changes on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.address, mintLoading]);
+
+  const hasAmount = parseFloat(tfuelAmount) > 0;
+  const balanceError =
+    tfuelBalance !== null && hasAmount && parseTFuel(tfuelAmount) > tfuelBalance
+      ? 'This is more TFuel than your wallet holds'
+      : undefined;
+
+  const handleMax = () => {
+    if (tfuelBalance === null) return;
+    setTfuelAmount(tfuelBalance > GAS_RESERVE ? ethers.formatEther(tfuelBalance - GAS_RESERVE) : '0');
+  };
+
   const handleMint = async () => {
     if (!user?.isConnected) {
       setMintError('Please connect your wallet first');
@@ -101,7 +144,7 @@ function HomeContent() {
     if (!tfuelAmount || parseFloat(tfuelAmount) <= 0) return '0';
     const amount = parseFloat(tfuelAmount);
     const fee = (amount * mintFeeBps) / 10000;
-    return formatNumber(formatTFuel(fee, 0));
+    return formatTFuel(fee);
   };
 
   const calculateStfuelOutput = () => {
@@ -118,159 +161,124 @@ function HomeContent() {
     ? ((parseFloat(blockchainData.totalStakedTFuel) / parseFloat(blockchainData.netAssetsBackingShares)) * 100).toFixed(1)
     : '0';
 
+  const chainValue = (value: string) => (unavailable ? '–' : value);
+
   return (
-    <div className="flex flex-col gap-12">
+    <div className="flex flex-col gap-8 md:gap-12">
       {/* Hero Section */}
-      <section className="text-center">
-        <div className="flex flex-col items-center gap-4">
-          <h1 className="text-white text-4xl font-black leading-tight tracking-tighter md:text-5xl">
-            The Liquid Staking Solution for <span className="text-tfuel-color">TFuel</span>
-          </h1>
-          <h2 className="text-text-secondary-dark text-base font-normal leading-normal max-w-2xl md:text-lg text-gray-color">
-            Instantly mint sTFuel by staking your TFuel, earning rewards while maintaining liquidity in the <span className="text-theta text-theta-color">Theta</span> ecosystem.
-          </h2>
-        </div>
+      <section className="flex flex-col items-center gap-3 text-center md:gap-4">
+        <h1 className="text-balance text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl md:text-5xl">
+          The Liquid Staking Solution for <span className="text-tfuel-color">TFuel</span>
+        </h1>
+        <p className="max-w-2xl text-base text-gray-color md:text-lg">
+          Instantly mint sTFuel by staking your TFuel, earning rewards while maintaining liquidity in the <span className="text-theta-color">Theta</span> ecosystem.
+        </p>
       </section>
 
       {/* Stats Section */}
-      <section>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
         <StatsCard
-            label="Total sTFuel Supply"
-            value={blockchainLoading ? 'Loading...' : formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalSupply)))}
-            color="white"
-          />
-          <StatsCard
-            label="Total TFuel Backing"
-            value={blockchainLoading ? 'Loading...' : formatNumber(parseFloat(formatTFuelBigInt(blockchainData.netAssetsBackingShares)))}
-            color="tfuel"
-          />
-          <StatsCard
-            label="TFuel Staked %"
-            value={blockchainLoading ? 'Loading...' : `${stakingPercentage}%`}
-            color="theta"
-          />
-          <StatsCard
-            label="Approx. APR"
-            value={aprLoading ? 'Loading...' : `${formatNumber(apr)}%`}
-            color="secondary"
-          />
-        </div>
-      </section>
-
-      {/* Current Rate and Why Buy Section */}
-      <section className="flex flex-col items-center gap-6">
-        <div className="rounded-xl border border-border-dark/50 bg-card-dark px-6 py-3">
-          <div className="flex items-center justify-center gap-2 sm:gap-3 text-white text-base sm:text-lg font-medium tracking-wide">
-            <span className="inline-block w-fit">Current Rate:</span>
-            <div className="flex items-center gap-2">
-              <img 
-                src="/sTFuel_Logo_Transparent.png" 
-                alt="sTFuel Logo" 
-                className="w-6 h-6 object-contain"
-              />
-              <span className="whitespace-nowrap">1 =</span>
-              <img 
-                src="/tfuel_token.png" 
-                alt="TFuel Token" 
-                className="w-6 h-6 object-contain"
-              />
-              <span className="text-tfuel-color">
-                {blockchainLoading ? 'Loading...' : exchangeRate.toFixed(6)}
-              </span>
-            </div>
-          </div>
-        </div>
-        <a
-          href="/whitepaper"
-          className="flex min-w-[84px] max-w-[480px] cursor-pointer items-center justify-center overflow-hidden rounded-lg h-12 px-6 button-tfuel-color text-white text-base font-bold shadow-[0_0_15px_rgba(236,136,53,0.6)] transition-all hover:shadow-[0_0_25px_rgba(236,136,53,0.8)]"
-        >
-          <span className="truncate">Why Buy sTFuel</span>
-        </a>
+          label="sTFuel Supply"
+          loading={blockchainLoading}
+          value={chainValue(formatNumber(parseFloat(formatTFuelBigInt(blockchainData.totalSupply))))}
+        />
+        <StatsCard
+          label="TFuel Backing"
+          loading={blockchainLoading}
+          value={chainValue(formatNumber(parseFloat(formatTFuelBigInt(blockchainData.netAssetsBackingShares))))}
+          color="tfuel"
+        />
+        <StatsCard
+          label="TFuel Staked"
+          loading={blockchainLoading}
+          value={chainValue(`${stakingPercentage}%`)}
+          color="theta"
+        />
+        <StatsCard
+          label="Approx. APR"
+          loading={aprLoading}
+          value={aprError ? '–' : `${formatNumber(apr)}%`}
+          color="secondary"
+        />
       </section>
 
       {/* Mint Section */}
-      <section>
-        <div className="mx-auto max-w-lg rounded-xl border border-border-dark/50 bg-card-dark p-6 sm:p-8">
-          <div className="flex flex-col gap-6">
-            <h2 className="text-white text-2xl font-bold tracking-tight">
-              Mint New <span className="text-tfuel-color">sTFuel</span>
-              {referralId && (
-                <span className="block text-sm text-theta font-normal mt-1">
-                  Referral ID: {referralId}
-                </span>
-              )}
-            </h2>
-            
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium text-text-secondary-dark" htmlFor="tfuel-amount">
-                  Enter TFuel Amount
-                </label>
-                <div className="relative">
-                  <input
-                    className="w-full rounded-lg border-2 border-border-dark bg-background-dark p-3 text-lg text-white placeholder-text-secondary-dark focus:border-tfuel focus:ring-tfuel"
-                    id="tfuel-amount"
-                    placeholder="0.0 TFUEL"
-                    type="number"
-                    value={tfuelAmount}
-                    onChange={(e) => setTfuelAmount(e.target.value)}
-                    step="0.01"
-                    min="0"
-                  />
-                  <img 
-                    src="/tfuel_token.png" 
-                    alt="TFuel Token" 
-                    className="absolute right-4 top-1/2 -translate-y-1/2 w-6 h-6 object-contain mr-4"
-                  />
-                </div>
-              </div>
-              
-              <div className="flex justify-between rounded-lg bg-background-dark p-3">
-                <span className="text-text-secondary-dark">Fee ({mintFeeBps / 100}%)</span>
-                <span className="font-medium text-white">{calculateFee()} TFuel</span>
-              </div>
-              
-              <div className="flex justify-between rounded-lg bg-background-dark p-3">
-                <span className="text-text-secondary-dark">You will receive</span>
-                <span className="font-bold text-white">{calculateStfuelOutput()} sTFuel</span>
-              </div>
+      <section className="mx-auto w-full max-w-lg rounded-xl border border-border-dark/50 bg-card-dark p-4 sm:p-8">
+        <h2 className="text-2xl font-bold tracking-tight text-white">
+          Mint New <span className="text-tfuel-color">sTFuel</span>
+        </h2>
+        {referralId && <p className="mt-1 text-sm text-theta">Referral ID: {referralId}</p>}
+
+        <div className="mt-5 flex flex-col gap-4">
+          <AmountInput
+            id="tfuel-amount"
+            label="TFuel amount"
+            value={tfuelAmount}
+            onChange={setTfuelAmount}
+            onMax={user?.isConnected ? handleMax : undefined}
+            maxDisabled={tfuelBalance === null}
+            hint={tfuelBalance !== null ? `Balance: ${formatNumber(parseFloat(formatTFuelBigInt(tfuelBalance)))}` : undefined}
+            error={balanceError}
+          />
+
+          <dl className="space-y-3 rounded-lg bg-background-dark p-4 text-sm sm:text-base">
+            <div className="flex justify-between gap-4">
+              <dt className="text-text-secondary-dark">Current rate</dt>
+              <dd className="flex items-center gap-1.5 whitespace-nowrap font-medium text-white">
+                <img src="/logo-128.png" alt="" className="size-5" />
+                1 =
+                <img src="/tfuel-128.png" alt="" className="size-5" />
+                {blockchainLoading ? '...' : chainValue(exchangeRate.toFixed(6))}
+              </dd>
             </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-text-secondary-dark">Fee ({mintFeeBps / 100}%)</dt>
+              <dd className="font-medium text-white">{calculateFee()} TFuel</dd>
+            </div>
+            <div className="flex justify-between gap-4 border-t border-border-dark/50 pt-3">
+              <dt className="text-text-secondary-dark">You will receive</dt>
+              <dd className="font-bold text-white">
+                {blockchainLoading ? '...' : chainValue(calculateStfuelOutput())} sTFuel
+              </dd>
+            </div>
+          </dl>
 
-            {mintError && (
-              <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm">
-                {mintError}
-              </div>
-            )}
+          {mintError && (
+            <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
+              {mintError}
+            </div>
+          )}
 
+          {user?.isConnected ? (
             <button
+              type="button"
               onClick={handleMint}
-              disabled={mintLoading || !user?.isConnected}
-              className="flex w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg h-12 px-5 button-tfuel-color-outline text-base font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={mintLoading || !hasAmount || Boolean(balanceError)}
+              className="btn btn-tfuel w-full"
             >
-              <span className="truncate">
-                {mintLoading ? 'Minting...' : user?.isConnected ? 'Mint sTFuel' : 'Connect Wallet to Mint'}
-              </span>
+              {mintLoading ? 'Minting...' : hasAmount ? 'Mint sTFuel' : 'Enter an amount'}
             </button>
-          </div>
+          ) : (
+            <button type="button" onClick={openWalletModal} className="btn btn-tfuel w-full">
+              Connect Wallet to Mint
+            </button>
+          )}
         </div>
       </section>
 
-      {/* ThetaSwap Section */}
-      <section className="text-center">
-        <div className="flex flex-col items-center gap-4">
-          <p className="text-text-secondary-dark text-gray-color">Or, get sTFuel on the open market.</p>
-          <button
-            className="group flex min-w-[84px] cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-lg h-12 px-6 border-2 button-theta-color text-base font-bold transition-colors hover:bg-theta hover:text-white"
-            onClick={() => window.open('https://thetaswap.org/swap?tokenAddressInput=0x4dc08b15ea0e10b96c41aec22fab934ba15c983e&tokenAddressOutput=0xA8018DC82eb5720B25A1d6d0FD413B9E26cAf19F', '_blank')}
-            type="button"
-          >
-            <span className="truncate">Buy sTFuel on ThetaSwap</span>
-            <span className="material-symbols-outlined transition-transform group-hover:translate-x-1">
-              arrow_forward
-            </span>
-          </button>
-        </div>
+      {/* Other ways in */}
+      <section className="mx-auto flex w-full max-w-lg flex-col gap-3 text-center">
+        <p className="text-gray-color">Or, get sTFuel on the open market.</p>
+        <a
+          href="https://thetaswap.org/swap?tokenAddressInput=0x4dc08b15ea0e10b96c41aec22fab934ba15c983e&tokenAddressOutput=0xA8018DC82eb5720B25A1d6d0FD413B9E26cAf19F"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-theta group"
+        >
+          Buy sTFuel on ThetaSwap
+          <ArrowRightIcon className="transition-transform group-hover:translate-x-1" />
+        </a>
+        <Link href="/whitepaper" className="btn btn-quiet">Why Buy sTFuel</Link>
       </section>
 
       {/* Transaction Confirmation Modal */}
@@ -289,20 +297,13 @@ function HomeContent() {
 
 export default function Home() {
   return (
-    <Suspense fallback={
-      <div className="flex flex-col gap-12">
-        <section className="text-center">
-          <div className="flex flex-col items-center gap-4">
-            <h1 className="text-white text-4xl font-black leading-tight tracking-tighter md:text-5xl">
-              The Liquid Staking Solution for <span className="text-tfuel-color">TFuel</span>
-            </h1>
-            <h2 className="text-text-secondary-dark text-base font-normal leading-normal max-w-2xl md:text-lg text-gray-color">
-              Loading...
-            </h2>
-          </div>
-        </section>
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <h1 className="text-balance text-center text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl md:text-5xl">
+          The Liquid Staking Solution for <span className="text-tfuel-color">TFuel</span>
+        </h1>
+      }
+    >
       <HomeContent />
     </Suspense>
   );

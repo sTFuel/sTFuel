@@ -4,30 +4,22 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatAddress, formatTFuelBigInt, formatNumber } from '@/lib/formatters';
 import { useState, useEffect } from 'react';
-import WalletModal from '@/components/WalletModal';
+import { ChevronDownIcon } from '@/components/icons';
+import { useOpenWalletModal } from '@/contexts/WalletModalContext';
+import toast from 'react-hot-toast';
 import { useContract } from '@/hooks/useContract';
 
 const Header = () => {
   const pathname = usePathname();
   const { user, logout, getProvider } = useAuth();
   const { getBalance } = useContract();
-  const [showWalletModal, setShowWalletModal] = useState(false);
+  const openWalletModal = useOpenWalletModal();
   const [showBalanceDropdown, setShowBalanceDropdown] = useState(false);
   const [balances, setBalances] = useState({
     tfuel: '0',
     stfuel: '0'
   });
   const [loadingBalances, setLoadingBalances] = useState(false);
-
-  // Debug user state changes
-  useEffect(() => {
-    console.log('Header: User state changed:', user);
-  }, [user]);
-
-  // Debug modal state changes
-  useEffect(() => {
-    console.log('Header: Modal state changed:', showWalletModal);
-  }, [showWalletModal]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -96,29 +88,39 @@ const Header = () => {
     return pathname.startsWith(href);
   };
 
+  const copyAddress = async () => {
+    if (!user) return;
+    try {
+      await navigator.clipboard.writeText(user.address);
+      toast.success('Address copied');
+    } catch {
+      toast.error('Could not copy the address');
+    }
+  };
+
+  const balanceRows = [
+    { label: 'TFuel', value: balances.tfuel, logo: '/tfuel-128.png' },
+    { label: 'sTFuel', value: balances.stfuel, logo: '/logo-128.png' },
+  ];
+
   return (
-    <>
-      <header className="flex items-center justify-between whitespace-nowrap border-theta-bottom py-4">
+    <header className="sticky top-0 z-40 flex w-full justify-center bg-background-dark px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:px-8">
+      <div className="border-theta-bottom flex w-full max-w-5xl items-center justify-between gap-3 lg:max-w-[60rem] whitespace-nowrap py-3 md:py-4">
         <div className="flex items-center gap-10 text-white">
-          <Link href="/" className="flex items-center gap-4 hover:opacity-80 transition-opacity">
-            <div className="size-8">
-              <img 
-                src="/sTFuel_Logo_Transparent.png" 
-                alt="sTFuel Logo" 
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <h2 className="text-white text-xl font-bold">sTFuel</h2>
+          <Link href="/" className="flex items-center gap-3 transition-opacity hover:opacity-80">
+            <img src="/logo-128.png" alt="" width={32} height={32} className="size-8" />
+            <span className="text-xl font-bold">sTFuel</span>
           </Link>
-          <nav className="hidden md:flex items-center gap-6">
+          <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={isActive(item.href) ? 'page' : undefined}
                 className={`text-base font-medium transition-colors ${
                   isActive(item.href)
                     ? 'text-tfuel-color hover:opacity-80'
-                    : 'text-gray-color hover:text-tfuel-color'
+                    : 'text-gray-color hover:text-tfuel'
                 }`}
               >
                 {item.label}
@@ -127,104 +129,67 @@ const Header = () => {
           </nav>
         </div>
         {user?.isConnected ? (
-          <div className="flex items-center gap-3">
-            <div className="relative balance-dropdown-container">
-              <button
-                onClick={handleWalletClick}
-                className="flex items-center gap-2 px-3 py-2 bg-card-dark border border-border-dark/50 rounded-lg hover:bg-card-dark/80 transition-all duration-200 group relative hover:cursor-pointer"
-                title="Click to view balances"
-              >
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <span className="text-white text-sm font-medium">
-                  {formatAddress(user.address)}
-                </span>
-                <svg 
-                  className={`w-4 h-4 text-text-secondary-dark group-hover:text-white transition-all duration-200 ${
-                    showBalanceDropdown ? 'rotate-180' : ''
-                  }`} 
-                  fill="none" 
-                  stroke="currentColor" 
-                  viewBox="0 0 24 24"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-              
-              {/* Balance Dropdown */}
-              {showBalanceDropdown && (
-                <div className="absolute top-full right-0 md:left-0 md:right-auto mt-2 w-64 bg-background border border-border-dark/50 rounded-lg shadow-xl z-50 overflow-hidden balance-dropdown-enter">
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-text-secondary-dark">TFuel:</span>
-                      <div className="flex items-center gap-2">
-                        <img 
-                          src="/tfuel_token.png" 
-                          alt="TFuel" 
-                          className="w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-white">
-                          {loadingBalances ? '...' : formatNumber(parseFloat(formatTFuelBigInt(balances.tfuel)))}
-                        </span>
-                      </div>
+          <div className="relative balance-dropdown-container">
+            <button
+              type="button"
+              onClick={handleWalletClick}
+              aria-expanded={showBalanceDropdown}
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border-dark/50 bg-card-dark px-3 transition-colors hover:border-border-dark"
+              title="Show balances"
+            >
+              <span className="size-2 rounded-full bg-green-500" />
+              <span className="text-sm font-medium text-white">{formatAddress(user.address)}</span>
+              <ChevronDownIcon
+                width={16}
+                height={16}
+                className={`text-text-secondary-dark transition-transform ${showBalanceDropdown ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showBalanceDropdown && (
+              <div className="balance-dropdown-enter absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-border-dark/50 bg-card-dark shadow-xl">
+                <dl className="space-y-3 p-4 text-sm">
+                  {balanceRows.map((row) => (
+                    <div key={row.label} className="flex items-center justify-between">
+                      <dt className="flex items-center gap-2 text-text-secondary-dark">
+                        <img src={row.logo} alt="" className="size-5" />
+                        {row.label}
+                      </dt>
+                      <dd className="font-medium text-white">
+                        {loadingBalances ? '...' : formatNumber(parseFloat(formatTFuelBigInt(row.value)))}
+                      </dd>
                     </div>
-                    
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-text-secondary-dark">sTFuel:</span>
-                      <div className="flex items-center gap-2">
-                        <img 
-                          src="/sTFuel_Logo_Transparent.png" 
-                          alt="sTFuel" 
-                          className="w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-tfuel-color">
-                          {loadingBalances ? '...' : formatNumber(parseFloat(formatTFuelBigInt(balances.stfuel)))}
-                        </span>
-                      </div>
-                    </div>
-                    
-                    <div className="border-t border-border-dark/50 pt-3">
-                      <div className="flex justify-between gap-2">
-                        <button
-                          onClick={() => {
-                            navigator.clipboard.writeText(user.address);
-                          }}
-                          className="flex-1 text-left text-xs text-text-secondary-dark hover:text-white transition-colors hover:cursor-pointer"
-                        >
-                          Copy Address
-                        </button>
-                        <button
-                          onClick={logout}
-                          className="flex-1 text-right text-xs text-red-400 hover:text-red-300 transition-colors flex items-center gap-2 justify-end hover:cursor-pointer"
-                        >
-                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                          </svg>
-                          Logout
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  ))}
+                </dl>
+                <div className="flex border-t border-border-dark/50 text-sm">
+                  <button
+                    type="button"
+                    onClick={copyAddress}
+                    className="min-h-11 flex-1 cursor-pointer text-text-secondary-dark transition-colors hover:text-white"
+                  >
+                    Copy Address
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBalanceDropdown(false);
+                      logout();
+                    }}
+                    className="min-h-11 flex-1 cursor-pointer border-l border-border-dark/50 text-red-400 transition-colors hover:text-red-300"
+                  >
+                    Logout
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         ) : (
-          <button
-            onClick={() => setShowWalletModal(true)}
-            className="flex min-w-[84px] cursor-pointer items-center justify-center overflow-hidden rounded-lg h-10 px-4 button-tfuel-color text-white text-sm font-bold shadow-[0_0_15px_rgba(236,136,53,0.6)] transition-all hover:shadow-[0_0_25px_rgba(236,136,53,0.8)]"
-          >
-            <span className="truncate">Connect Wallet</span>
+          <button type="button" onClick={openWalletModal} className="btn btn-tfuel min-h-11 px-4 text-sm">
+            Connect Wallet
           </button>
         )}
-      </header>
-      
-      {showWalletModal && (
-        <WalletModal
-          onClose={() => setShowWalletModal(false)}
-          onConnect={() => setShowWalletModal(false)}
-        />
-      )}
-    </>
+      </div>
+    </header>
   );
 };
 

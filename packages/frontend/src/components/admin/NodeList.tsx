@@ -271,7 +271,7 @@ export const NodeList = forwardRef<NodeListRef, { onRefresh?: () => void }>(
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <select
           className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm"
           value={filters.server}

@@ -7,7 +7,6 @@ const httpLink = createHttpLink({
   },
 });
 
-console.log('Apollo Client URI:', process.env.NEXT_PUBLIC_GRAPHQL_URL || 'http://localhost:4000/graphql');
 
 export const apolloClient = new ApolloClient({
   link: httpLink,
