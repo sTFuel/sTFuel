@@ -78,6 +78,32 @@ export interface SetNodeFeeRequest {
   splitFee: number;
 }
 
+export type NodeStakeStatus = 'ok' | 'outside_stake' | 'at_risk' | 'unknown';
+
+export interface NodeStakeRow {
+  id: number;
+  nodeId: string;
+  address: string;
+  isExternal: boolean;
+  nodeType: number;
+  isActive: boolean;
+  /** All amounts are wei strings. */
+  capacity: string;
+  expectedStake: string;
+  onChainStake: string;
+  outsideStake: string;
+  status: NodeStakeStatus;
+  error?: string;
+}
+
+export interface StakeCheckResponse {
+  nodeManagerAddress: string;
+  stakingPaused: boolean | null;
+  hasRisk: boolean;
+  nodes: NodeStakeRow[];
+  generatedAt: string;
+}
+
 export interface SetNodeFeeResponse {
   success: boolean;
   transactionHash?: {
@@ -184,6 +210,12 @@ class AdminApi {
 
   async getServers(): Promise<{ servers: Server[] }> {
     return this.request<{ servers: Server[] }>('/servers', {
+      method: 'GET',
+    });
+  }
+
+  async getNodeStakeCheck(): Promise<StakeCheckResponse> {
+    return this.request<StakeCheckResponse>('/nodes/stake-check', {
       method: 'GET',
     });
   }
