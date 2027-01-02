@@ -6,6 +6,7 @@ import { NodeList, NodeListRef } from '@/components/admin/NodeList';
 import { AddServerForm } from '@/components/admin/AddServerForm';
 import { AddNodeForm } from '@/components/admin/AddNodeForm';
 import { AddExternalNodeForm } from '@/components/admin/AddExternalNodeForm';
+import { StakeMonitor } from '@/components/admin/StakeMonitor';
 import { useAdmin } from '@/contexts/AdminContext';
 
 export default function AdminDashboard() {
@@ -49,6 +50,10 @@ export default function AdminDashboard() {
 
         <div>
           <NodeList ref={nodeListRef} onRefresh={handleRefresh} />
+        </div>
+
+        <div>
+          <StakeMonitor />
         </div>
       </div>
     </ProtectedRoute>

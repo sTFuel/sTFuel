@@ -9,6 +9,7 @@ import { NodeSyncService, extractAddressFromStatus, extractSummaryFromStatus } f
 import { parseServerAddress } from '../services/serverAddress';
 import { ExternalNodeService } from '../services/ExternalNodeService';
 import { ExternalNodeError } from '../services/nodeSummary';
+import { NodeStakeReconciliationService } from '../services/NodeStakeReconciliationService';
 import { adminAuthMiddleware, AuthenticatedRequest } from '../middleware/adminAuth';
 
 const router = Router();
@@ -16,6 +17,16 @@ const adminAuthService = new AdminAuthService();
 const edgeNodeManagerService = new EdgeNodeManagerService();
 const externalNodeService = new ExternalNodeService();
 const nodeSyncService = new NodeSyncService();
+
+// Created lazily so importing this module (e.g. in tests) does not open an RPC
+// connection before the environment is configured.
+let nodeStakeReconciliationService: NodeStakeReconciliationService | null = null;
+const getNodeStakeReconciliationService = (): NodeStakeReconciliationService => {
+  if (!nodeStakeReconciliationService) {
+    nodeStakeReconciliationService = new NodeStakeReconciliationService();
+  }
+  return nodeStakeReconciliationService;
+};
 
 const EXTERNAL_NODE_MESSAGE = 'External nodes are not controlled through the manager';
 
@@ -130,6 +141,19 @@ router.get('/servers', adminAuthMiddleware, async (req: AuthenticatedRequest, re
   } catch (error: any) {
     console.error('Error fetching servers:', error);
     res.status(500).json({ error: error.message || 'Failed to fetch servers' });
+  }
+});
+
+// Compare each node's stake on the Theta base layer against what the
+// NodeManager contract expects to hold there, so an admin can spot a node that
+// holds stake from an outside source before it blocks automatic staking.
+router.get('/nodes/stake-check', adminAuthMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await getNodeStakeReconciliationService().reconcile();
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error reconciling node stake:', error);
+    res.status(500).json({ error: error.message || 'Failed to reconcile node stake' });
   }
 });
 

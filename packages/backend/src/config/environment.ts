@@ -12,6 +12,9 @@ export const config = {
   stfuelAddress: process.env.STFUEL_ADDRESS || '',
   startBlock: parseInt(process.env.START_BLOCK || '0'),
 
+  // Theta explorer API, used to read each edge node's on-chain stake records.
+  thetaExplorerApiUrl: process.env.THETA_EXPLORER_API_URL || 'https://explorer-api.thetatoken.org',
+
   // Database
   databaseUrl: process.env.DATABASE_URL || 'postgresql://username:password@localhost:5432/stfuel_tracker',
 
